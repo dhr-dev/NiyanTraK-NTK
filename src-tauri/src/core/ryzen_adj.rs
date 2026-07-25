@@ -102,12 +102,16 @@ fn execute_ryzenadj_direct(exe: &Path, args: &[&str]) -> std::io::Result<std::pr
         std::env::join_paths(paths).unwrap_or_else(|_| path_env.clone())
     };
 
+    let disable_poll_logs = crate::core::env::is_poll_logs_disabled();
+
     // Log debugging details
-    println!("[RyzenAdj Debug] --- Execution Details ---");
-    println!("[RyzenAdj Debug] Full EXE Path: {:?}", exe);
-    println!("[RyzenAdj Debug] Working Directory: {:?}", parent);
-    println!("[RyzenAdj Debug] Arguments: {:?}", args);
-    println!("[RyzenAdj Debug] Prepend PATH: {:?}", new_path);
+    if !disable_poll_logs {
+        println!("[RyzenAdj Debug] --- Execution Details ---");
+        println!("[RyzenAdj Debug] Full EXE Path: {:?}", exe);
+        println!("[RyzenAdj Debug] Working Directory: {:?}", parent);
+        println!("[RyzenAdj Debug] Arguments: {:?}", args);
+        println!("[RyzenAdj Debug] Prepend PATH: {:?}", new_path);
+    }
 
     // Setup direct temporary redirection files to avoid console pipe NULL anomalies
     let temp_dir = std::env::temp_dir();
@@ -143,14 +147,16 @@ fn execute_ryzenadj_direct(exe: &Path, args: &[&str]) -> std::io::Result<std::pr
 
     let exit_code = status.code().unwrap_or(-1);
     
-    println!("[RyzenAdj Debug] Exit Code: {}", exit_code);
-    println!("[RyzenAdj Debug] Stdout: {}", stdout.trim());
-    println!("[RyzenAdj Debug] Stderr: {}", stderr.trim());
-    
-    if exit_code == -1073741819 || exit_code as u32 == 0xC0000005 {
-        println!("[RyzenAdj Debug] Process crashed post-write (STATUS_ACCESS_VIOLATION) — verify applied values separately");
+    if !disable_poll_logs {
+        println!("[RyzenAdj Debug] Exit Code: {}", exit_code);
+        println!("[RyzenAdj Debug] Stdout: {}", stdout.trim());
+        println!("[RyzenAdj Debug] Stderr: {}", stderr.trim());
+        
+        if exit_code == -1073741819 || exit_code as u32 == 0xC0000005 {
+            println!("[RyzenAdj Debug] Process crashed post-write (STATUS_ACCESS_VIOLATION) — verify applied values separately");
+        }
+        println!("[RyzenAdj Debug] -------------------------");
     }
-    println!("[RyzenAdj Debug] -------------------------");
 
     use std::os::windows::process::ExitStatusExt;
     let os_status = std::process::ExitStatus::from_raw(exit_code as u32);
@@ -196,6 +202,13 @@ fn execute_ryzenadj_via_cmd(exe: &Path, args: &[&str]) -> std::io::Result<std::p
 */
 
 fn run_ryzenadj(args: &[&str]) -> RyzenAdjResponse {
+    if crate::core::system_info::is_intel_cpu() {
+        return RyzenAdjResponse {
+            success: false,
+            message: "CPU power tuning via RyzenAdj is restricted on Intel processors. Only AMD Ryzen processors are supported for CPU TDP adjustments.".to_string(),
+            data: Some(json!({ "is_intel": true, "cpu_name": get_cpu_brand_name() })),
+        };
+    }
     let _lock = ryzenadj_mutex().lock().unwrap();
 
     let mut admin_cmd = Command::new("net");
@@ -231,11 +244,15 @@ fn run_ryzenadj(args: &[&str]) -> RyzenAdjResponse {
             let log_msg = format!("RyzenAdj Run - Args: {:?}, Exit Code: {}, stdout: {}, stderr: {}", args, status_code, stdout, stderr);
             crate::core::logger::add_log(&log_msg);
 
-            println!("[RyzenAdj] stdout: {}", stdout);
-            if !stderr.is_empty() {
-                println!("[RyzenAdj] stderr: {}", stderr);
+            let disable_poll_logs = crate::core::env::is_poll_logs_disabled();
+
+            if !disable_poll_logs {
+                println!("[RyzenAdj] stdout: {}", stdout);
+                if !stderr.is_empty() {
+                    println!("[RyzenAdj] stderr: {}", stderr);
+                }
+                println!("[RyzenAdj] Exit Status Code: {}", status_code);
             }
-            println!("[RyzenAdj] Exit Status Code: {}", status_code);
 
             // STATUS_ACCESS_VIOLATION: ryzenadj crashes on exit after successfully writing values (known Hawk Point behavior)
             if status_code == -1073741819 || status_code as u32 == 0xC0000005 {
@@ -406,6 +423,29 @@ pub fn get_cpu_brand_name() -> &'static str {
 
 
 pub fn get_cpu_status() -> RyzenAdjResponse {
+    let is_intel = crate::core::system_info::is_intel_cpu();
+    let cpu_name = get_cpu_brand_name();
+
+    if is_intel {
+        return RyzenAdjResponse {
+            success: true,
+            message: "Intel CPU detected. CPU Power Limit tuning via RyzenAdj is unsupported.".to_string(),
+            data: Some(json!({
+                "is_intel": true,
+                "cpu_name": cpu_name,
+                "dgpu_brand": get_dgpu_brand(),
+                "stapm_limit": 0.0,
+                "stapm_value": 0.0,
+                "fast_limit": 0.0,
+                "fast_value": 0.0,
+                "slow_limit": 0.0,
+                "slow_value": 0.0,
+                "tctl_limit": 0.0,
+                "tctl_value": 0.0,
+            })),
+        };
+    }
+
     let _lock = ryzenadj_mutex().lock().unwrap();
     let exe = find_ryzenadj_exe();
     let sys_missing = if let Some(parent) = exe.parent() {

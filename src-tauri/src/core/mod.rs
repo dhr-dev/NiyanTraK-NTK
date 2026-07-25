@@ -1,6 +1,9 @@
 pub mod profiles;
-pub mod executor;pub mod fan;
+pub mod executor;
+pub mod fan;
 pub mod ryzen_adj;
 pub mod stress;
 pub mod logger;
 pub mod ps_session;
+pub mod system_info;
+pub mod env;

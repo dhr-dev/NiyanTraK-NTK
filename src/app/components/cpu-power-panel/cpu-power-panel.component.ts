@@ -10,18 +10,25 @@ import { FormsModule } from '@angular/forms';
     <div class="card">
       <div class="card-header" style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 4px;">
         <h2 class="section-title" style="margin: 0;">CPU Power & Limits</h2>
-        <button class="apply-btn-inline" (click)="apply.emit()">Apply</button>
+        <button class="apply-btn-inline" (click)="apply.emit()" [disabled]="isIntel">Apply</button>
       </div>
-      <div class="tdp-section">
+
+      <div *ngIf="isIntel" class="intel-banner">
+        <span class="intel-icon">ℹ</span>
+        <span>Intel CPU detected. CPU power limit tuning via RyzenAdj is AMD-only.</span>
+      </div>
+
+      <div class="tdp-section" [class.disabled-section]="isIntel">
         <div class="tdp-display-row">
           <div class="tdp-mode-stack">
             <span class="tdp-mode-badge">{{ mode === 'bed' ? 'BED' : mode.toUpperCase() }}</span>
             <span class="tdp-mode-sub">Active Profile</span>
           </div>
-          <span class="tdp-value">{{ tdp }}W</span>
+          <span class="tdp-value">{{ isIntel ? '--' : tdp + 'W' }}</span>
         </div>
         <input type="range" class="range-slider" id="tdp-slider"
           min="8" max="55" step="1"
+          [disabled]="isIntel"
           [(ngModel)]="tdp"
           (ngModelChange)="onTdpChange($event)"
           [ngStyle]="{'--fill-pct': tdpSliderFill}"/>
@@ -30,16 +37,17 @@ import { FormsModule } from '@angular/forms';
         </div>
       </div>
 
-      <div class="tdp-section" style="margin-top: 16px;">
+      <div class="tdp-section" style="margin-top: 16px;" [class.disabled-section]="isIntel">
         <div class="tdp-display-row">
           <div class="tdp-mode-stack">
             <span class="tdp-mode-badge">TEMP TARGET</span>
             <span class="tdp-mode-sub">Thermal Limit</span>
           </div>
-          <span class="tdp-value">{{ tempLimit }}°C</span>
+          <span class="tdp-value">{{ isIntel ? '--' : tempLimit + '°C' }}</span>
         </div>
         <input type="range" class="range-slider" id="temp-slider"
           min="50" max="95" step="1"
+          [disabled]="isIntel"
           [(ngModel)]="tempLimit"
           (ngModelChange)="onTempLimitChange($event)"
           [ngStyle]="{'--fill-pct': tempSliderFill}"/>
@@ -162,6 +170,27 @@ import { FormsModule } from '@angular/forms';
     }
     .range-slider:disabled { opacity: 0.4; cursor: not-allowed; }
 
+    .intel-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.25);
+      color: #93c5fd;
+      font-size: 11px;
+      line-height: 1.3;
+    }
+    .intel-icon {
+      font-weight: bold;
+      font-size: 12px;
+    }
+    .disabled-section {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
     .tdp-section { display: flex; flex-direction: column; gap: 8px; }
     .tdp-display-row { display: flex; align-items: center; justify-content: space-between; }
     .tdp-mode-stack { display: flex; flex-direction: column; gap: 1px; }
@@ -178,6 +207,7 @@ import { FormsModule } from '@angular/forms';
   `]
 })
 export class CPUPowerPanelComponent {
+  @Input() isIntel: boolean = false;
   @Input() mode: string = 'bed';
   @Input() tdp: number = 35;
   @Input() tempLimit: number = 90;

@@ -63,6 +63,14 @@ Profiles are predefined system configurations designed for specific power and ac
 - **Execution Binary**: `src-tauri/resources/ryzenadj-win64/ryzenadj.exe` (with `./bin/ryzenadj.exe` and system PATH as fallbacks).
 - **Execution Mode**: Non-blocking `async fn` commands executed on Tauri’s Tokio worker thread pool to prevent blocking the UI event loop.
 - **Privileged Access Handling**: Since RyzenAdj modifies low-level hardware control tables, it requires elevated Administrator/root permissions. If lacking privileges, the backend command catches execution and permission failures (`os_access` errors) gracefully and passes structured error packets back to the frontend instead of causing a panic or application crash.
+- **CPU Architecture Vendor Detection & Intel Restriction**:
+  - Implemented decoupled system hardware detection module `src-tauri/src/core/system_info.rs` following Single Responsibility Principle.
+  - Queries processor vendor via WMI (`Win32_Processor`) to detect `GenuineIntel` vs `AuthenticAMD`.
+  - On Intel processors, RyzenAdj hardware calls are safely restricted at the backend `run_ryzenadj` guard to prevent unnecessary Ring0 driver attempts and invalid status error messages.
+  - Frontend components receive structured vendor metadata via `SystemInfoService` (`src/app/system-info.service.ts`) and gracefully disable RyzenAdj power limit controls while displaying a clear notice.
+- **HP WMI Hardware Fan Protection**:
+  - Checks BIOS system manufacturer metadata (`HKLM\HARDWARE\DESCRIPTION\System\BIOS`).
+  - On non-HP systems, Fan Control UI displays an informational notice (*"HP WMI hardware interface not detected"*) and disables Omen WMI fan commands to avoid spawning unnecessary PowerShell calls.
 - **Real-Time Polling**: The frontend triggers a background scheduler to poll CPU diagnostics (`get_cpu_status`) every 2 seconds, parsing human-readable table outputs dynamically into active values (`STAPM Limit`, `Fast PPT Limit`, `Slow PPT Limit`, `Temp Throttle Limit`).
 - **Telemetry Expansion**:
   - **Sustained & Burst Power (PPT)**: Merges Fast PPT and Slow PPT wattage telemetry. Displays real-time consumption values alongside target limits, and reads out active Slow Time constant values (Slow Time cooling constants).

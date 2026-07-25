@@ -11,11 +11,16 @@ import { FanCurveService } from '../../fan-curve.service';
     <section class="card fan-card">
       <div class="card-header">
         <h2 class="section-title">Fan Control</h2>
-        <div class="mode-segments">
-          <button class="segment-btn" [class.segment-btn--active]="mode === 'hp-auto'" (click)="setMode('hp-auto')">HP Auto</button>
-          <button class="segment-btn" [class.segment-btn--active]="mode === 'smart-auto'" (click)="setMode('smart-auto')">Smart Auto</button>
-          <button class="segment-btn" [class.segment-btn--active]="mode === 'manual'" (click)="setMode('manual')">Manual</button>
+        <div class="mode-segments" [class.segments-disabled]="!isHp">
+          <button class="segment-btn" [class.segment-btn--active]="mode === 'hp-auto'" [disabled]="!isHp" (click)="setMode('hp-auto')">HP Auto</button>
+          <button class="segment-btn" [class.segment-btn--active]="mode === 'smart-auto'" [disabled]="!isHp" (click)="setMode('smart-auto')">Smart Auto</button>
+          <button class="segment-btn" [class.segment-btn--active]="mode === 'manual'" [disabled]="!isHp" (click)="setMode('manual')">Manual</button>
         </div>
+      </div>
+
+      <div *ngIf="!isHp" class="non-hp-banner">
+        <span class="non-hp-icon">ℹ</span>
+        <span>HP WMI hardware interface not detected. Fan control is designed for HP Victus, Omen & Pavilion laptops.</span>
       </div>
 
 
@@ -160,6 +165,24 @@ import { FanCurveService } from '../../fan-curve.service';
       color: #3b82f6;
       background: rgba(59, 130, 246, 0.15);
       border-color: rgba(59, 130, 246, 0.1);
+    }
+
+    .segments-disabled { opacity: 0.45; pointer-events: none; }
+    .non-hp-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.25);
+      color: #fde047;
+      font-size: 11px;
+      line-height: 1.3;
+    }
+    .non-hp-icon {
+      font-weight: bold;
+      font-size: 12px;
     }
 
     /* ─── SLIDER ─── */
@@ -414,6 +437,7 @@ import { FanCurveService } from '../../fan-curve.service';
   `]
 })
 export class FanControlComponent implements OnInit, OnDestroy, DoCheck {
+  @Input() isHp: boolean = true;
   @Input() mode: 'hp-auto' | 'smart-auto' | 'manual' = 'manual';
   @Input() level: number = 30;
   @Output() modeChange = new EventEmitter<'hp-auto' | 'smart-auto' | 'manual'>();

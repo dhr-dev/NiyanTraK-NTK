@@ -46,3 +46,5 @@ custom_presets.json
 stdout.txt
 stderr.txt
 rules.md
+.env
+

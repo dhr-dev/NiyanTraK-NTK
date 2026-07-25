@@ -35,6 +35,7 @@ export interface RyzenAdjResponse {
     dgpu_skin_value?: number;
     dgpu_brand?: string;
     cpu_name?: string;
+    is_intel?: boolean;
     stdout?: string;
     stderr?: string;
     smart_fan_enabled?: boolean;

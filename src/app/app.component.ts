@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { RyzenService } from './ryzen.service';
 import DEFAULT_PROFILES from './config/presets.json';
+import { SystemInfoService, SystemHardwareInfo } from './system-info.service';
 import { FanCurveService } from './fan-curve.service';
 
 // Modular Component Imports
@@ -151,6 +152,7 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
               <div *ngIf="activePage === 'quick'" class="page-quick">
                 <!-- FAN CONTROL CARD -->
                 <app-fan-control
+                  [isHp]="systemInfo?.isHp ?? true"
                   [mode]="fanMode"
                   [level]="fanLevel"
                   (modeChange)="setFanMode($event)"
@@ -164,6 +166,7 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
                   <app-cpu-power-panel
                     [mode]="cpuMode"
                     [tdp]="cpuTdp"
+                    [isIntel]="systemInfo?.isIntel || false"
                     (tdpChange)="cpuTdp = $event; cpuMode = 'custom'; profileName = 'custom'"
                     [tempLimit]="cpuTempLimit"
                     (tempLimitChange)="cpuTempLimit = $event; cpuMode = 'custom'; profileName = 'custom'"
@@ -322,9 +325,11 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild(FanCurvePanelComponent) fanCurvePanel?: FanCurvePanelComponent;
   @ViewChild(MonitorStripComponent) monitorStrip?: MonitorStripComponent;
 
+  private systemInfoService = inject(SystemInfoService);
+
   // Warnings and Compatibility
   showWarningModal = false;
-  systemInfo: { manufacturer: string; model: string; isHp: boolean } | null = null;
+  systemInfo: SystemHardwareInfo | null = null;
 
   // Navigation
   activePage: 'quick' | 'stress' | 'settings' | 'fancurve' | 'about' = 'quick';
@@ -569,7 +574,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
 
     try {
-      this.systemInfo = await invoke<any>('get_system_info');
+      this.systemInfo = await this.systemInfoService.getSystemInfo();
       const accepted = localStorage.getItem('ntk_disclaimer_accepted') === 'true';
       this.showWarningModal = !accepted || !this.systemInfo?.isHp;
     } catch (e) {
