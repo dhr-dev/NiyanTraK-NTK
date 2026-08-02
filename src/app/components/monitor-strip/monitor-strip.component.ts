@@ -1,5 +1,6 @@
 import { Component, Input, Output, EventEmitter, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
 
 export interface ShowLineConfig {
   fastPpt: boolean;
@@ -14,11 +15,13 @@ export interface ShowLineConfig {
 @Component({
   selector: 'app-monitor-strip',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, SkeletonLoaderComponent],
   template: `
     <div class="monitor-strip" [class.monitor-strip--compact]="compactMode" [class.monitor-strip--non-sticky]="!isSticky">
+      <app-skeleton-loader *ngIf="loading" type="monitor-strip" style="display: block; width: 100%;"></app-skeleton-loader>
+
       <!-- NORMAL MODE LAYOUT -->
-      <ng-container *ngIf="!compactMode">
+      <ng-container *ngIf="!loading && !compactMode">
         <!-- TOP ROW: CPU PACKAGE POWER (100% width) -->
         <div class="monitor-row-top">
           <div class="monitor-seg monitor-seg--full font-sans" style="padding-bottom:22px;">
@@ -815,6 +818,7 @@ export interface ShowLineConfig {
   `]
 })
 export class MonitorStripComponent implements OnInit, OnDestroy {
+  @Input() loading: boolean = false;
   private _metrics: any = {
     fastPpt: 0,
     fastPptLimit: 55,

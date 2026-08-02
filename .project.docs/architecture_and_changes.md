@@ -403,4 +403,23 @@ NiyanTraK now features an ultra-compact desktop companion widget and complete na
   - Added a `1px` transparent border to default segment tab buttons to prevent layout shifting on active border classes.
   - Updated the Reset Defaults button in the fan curve panel to a premium Teal (`#06b6d4`) color.
 
+---
+
+## 15. Splash Overlay & Telemetry Skeleton Subsystem (v4.1.0) (2026-07-31)
+
+### 15.1 Application Startup Splash Overlay (`app-splash-overlay`)
+- **Standalone Component**: Built `src/app/components/loader/splash-overlay.component.ts` featuring a modern, dark glassmorphic layout (`rgba(10, 10, 12, 0.92)` backdrop with `backdrop-filter: blur(24px)`).
+- **Orbital Ring Animation**: Includes dual-ring counter-rotating SVG spinner (`#3b82f6` and `#22c55e`), glowing brand icon badge, and a smooth linear gradient shimmer progress bar.
+- **Dynamic Status Messages**: Updates initialization progress in real-time (`Detecting Hardware Engine...`, `Starting Telemetry & Hardware Drivers...`, `Loading System Profiles & Configuration...`, `Synchronizing Thermal Fan Curves...`).
+- **Smooth Fade-Out & Destruction**: Transitions out using a 400ms CSS opacity/visibility curve once all asynchronous backend startup sequence calls complete, automatically cleaning up DOM elements.
+
+### 15.2 Section Skeleton Loaders (`app-skeleton-loader`) & Reopen Hooks
+- **Shimmer Placeholders**: Built `src/app/components/loader/skeleton-loader.component.ts` with CSS linear shimmer gradient animations (`#18181c` $\leftrightarrow$ `#26262e`).
+- **Window Focus / Reopen Synchronization**: Bound a listener to Tauri's `tauri://focus` event inside `AppComponent` to trigger immediate background telemetry re-sync when restoring or reopening the app from system tray.
+
+### 15.3 Container-Specific Process Skeletons & Interaction Locking
+- **Process-Oriented Skeleton Isolation**: Configured granular skeleton loading presets (`fan-control`, `cpu-power`, `monitor-strip`, `profiles-drawer`) so that each UI container displays a skeleton loader only when its specific data/process is unready or initializing.
+- **Interaction Locking (`container-busy`)**: Applied `.container-busy` CSS class rules (`pointer-events: none !important; opacity: 0.65 !important; cursor: wait !important;`) to Fan Control, CPU Power, and Profiles Drawer components while native asynchronous backend hardware operations (RyzenAdj, WinRing0, HP Omen WMI) are executing. This eliminates race conditions, accidental double-clicks, or unresponsive control scenarios while hardware commands run.
+
+
 

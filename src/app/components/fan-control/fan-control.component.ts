@@ -2,16 +2,19 @@ import { Component, Input, Output, EventEmitter, inject, OnDestroy, OnInit, DoCh
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { FanCurveService } from '../../fan-curve.service';
+import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
 
 @Component({
   selector: 'app-fan-control',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SkeletonLoaderComponent],
   template: `
-    <section class="card fan-card">
+    <app-skeleton-loader *ngIf="loading" type="fan-control" style="display: block; height: 100%;"></app-skeleton-loader>
+
+    <section *ngIf="!loading" class="card fan-card" [class.container-busy]="busy">
       <div class="card-header">
         <h2 class="section-title">Fan Control</h2>
-        <div class="mode-segments" [class.segments-disabled]="!isHp">
+        <div class="mode-segments" [class.segments-disabled]="!isHp || busy">
           <button class="segment-btn" [class.segment-btn--active]="mode === 'hp-auto'" [disabled]="!isHp" (click)="setMode('hp-auto')">HP Auto</button>
           <button class="segment-btn" [class.segment-btn--active]="mode === 'smart-auto'" [disabled]="!isHp" (click)="setMode('smart-auto')">Smart Auto</button>
           <button class="segment-btn" [class.segment-btn--active]="mode === 'manual'" [disabled]="!isHp" (click)="setMode('manual')">Manual</button>
@@ -434,9 +437,16 @@ import { FanCurveService } from '../../fan-curve.service';
       color: #64748b !important;
       box-shadow: none !important;
     }
+    .container-busy {
+      pointer-events: none !important;
+      opacity: 0.65 !important;
+      cursor: wait !important;
+    }
   `]
 })
 export class FanControlComponent implements OnInit, OnDestroy, DoCheck {
+  @Input() loading: boolean = false;
+  @Input() busy: boolean = false;
   @Input() isHp: boolean = true;
   @Input() mode: 'hp-auto' | 'smart-auto' | 'manual' = 'manual';
   @Input() level: number = 30;

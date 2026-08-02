@@ -24,6 +24,7 @@ import { WidgetComponent } from './components/widget/widget.component';
 import { FanCurvePanelComponent } from './components/fan-curve-panel/fan-curve-panel.component';
 import { WarningModalComponent } from './components/warning-modal/warning-modal.component';
 import { AboutPanelComponent } from './components/about-panel/about-panel.component';
+import { SplashOverlayComponent } from './components/loader/splash-overlay.component';
 
 @Component({
   selector: 'app-root',
@@ -45,7 +46,8 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
     WidgetComponent,
     FanCurvePanelComponent,
     WarningModalComponent,
-    AboutPanelComponent
+    AboutPanelComponent,
+    SplashOverlayComponent
   ],
   template: `
     <ng-container *ngIf="isWidget; else fullAppShell">
@@ -53,6 +55,8 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
     </ng-container>
 
     <ng-template #fullAppShell>
+      <app-splash-overlay [active]="isInitializing" [statusText]="initStatusText"></app-splash-overlay>
+
       <app-warning-modal
         *ngIf="showWarningModal"
         [systemInfo]="systemInfo"
@@ -90,6 +94,7 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
 
             <!-- MONITOR STRIP (Sticky Mode, maximized or fullscreen) -->
             <app-monitor-strip *ngIf="isStickyMonitor && activePage !== 'about'"
+              [loading]="!cpuLimits || isRefreshingTelemetry"
               [metrics]="monitorMetrics"
               [peakFast]="peakFastPpt"
               [peakSlow]="peakSlowPpt"
@@ -102,6 +107,8 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
 
             <!-- PROFILES DRAWER (Sticky Mode, maximized or fullscreen) -->
             <app-profiles-drawer *ngIf="isStickyMonitor && activePage === 'quick'"
+              [loading]="!profiles || profiles.length === 0"
+              [busy]="isProfilesBusy"
               [open]="profilesOpen"
               [currentProfile]="profileName"
               [profiles]="profiles"
@@ -124,6 +131,7 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
             <main class="viewport">
               <!-- MONITOR STRIP (Non-Sticky Scrollable Mode, when not maximized) -->
               <app-monitor-strip *ngIf="!isStickyMonitor && activePage !== 'about'"
+                [loading]="!cpuLimits || isRefreshingTelemetry"
                 [metrics]="monitorMetrics"
                 [peakFast]="peakFastPpt"
                 [peakSlow]="peakSlowPpt"
@@ -137,6 +145,8 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
 
               <!-- PROFILES DRAWER (Non-Sticky Scrollable Mode, when not maximized) -->
               <app-profiles-drawer *ngIf="!isStickyMonitor && activePage === 'quick'"
+                [loading]="!profiles || profiles.length === 0"
+                [busy]="isProfilesBusy"
                 [open]="profilesOpen"
                 [currentProfile]="profileName"
                 [profiles]="profiles"
@@ -152,6 +162,8 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
               <div *ngIf="activePage === 'quick'" class="page-quick">
                 <!-- FAN CONTROL CARD -->
                 <app-fan-control
+                  [loading]="isInitializing"
+                  [busy]="isFanBusy"
                   [isHp]="systemInfo?.isHp ?? true"
                   [mode]="fanMode"
                   [level]="fanLevel"
@@ -164,6 +176,8 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
                 <!-- RIGHT COLUMN: CPU Power limit stacked -->
                 <aside class="right-col">
                   <app-cpu-power-panel
+                    [loading]="isInitializing"
+                    [busy]="isPowerBusy"
                     [mode]="cpuMode"
                     [tdp]="cpuTdp"
                     [isIntel]="systemInfo?.isIntel || false"
@@ -326,6 +340,14 @@ export class AppComponent implements OnInit, OnDestroy {
   @ViewChild(MonitorStripComponent) monitorStrip?: MonitorStripComponent;
 
   private systemInfoService = inject(SystemInfoService);
+
+  // Initialization & Loading State
+  isInitializing = true;
+  initStatusText = 'Initializing System Engine...';
+  isRefreshingTelemetry = false;
+  isFanBusy = false;
+  isPowerBusy = false;
+  isProfilesBusy = false;
 
   // Warnings and Compatibility
   showWarningModal = false;
@@ -570,10 +592,14 @@ export class AppComponent implements OnInit, OnDestroy {
     this.isWidget = urlParams.get('window') === 'widget';
     
     if (this.isWidget) {
+      this.isInitializing = false;
       return;
     }
 
+    const initStartTime = Date.now();
+
     try {
+      this.initStatusText = 'Detecting Hardware Engine & System...';
       this.systemInfo = await this.systemInfoService.getSystemInfo();
       const accepted = localStorage.getItem('ntk_disclaimer_accepted') === 'true';
       this.showWarningModal = !accepted || !this.systemInfo?.isHp;
@@ -592,21 +618,45 @@ export class AppComponent implements OnInit, OnDestroy {
       win.listen('tauri://resize', () => {
         this.updateStickyBehavior();
       });
+      win.listen('tauri://focus', () => {
+        this.onWindowFocusReopen();
+      });
     } catch (e) {
-      console.error('Failed to listen to tauri://resize', e);
+      console.error('Failed to listen to tauri window events', e);
     }
 
+    this.initStatusText = 'Starting Telemetry & Hardware Drivers...';
     this.startCpuStatusPolling();
     this.checkStressStatus();
+
+    this.initStatusText = 'Loading System Profiles & Configuration...';
     await this.loadPresets();
     await this.loadBackendConfig();
     await this.syncMinimizeToTray();
+
+    this.initStatusText = 'Synchronizing Thermal Fan Curves...';
     await this.fanCurveService.syncWithBackend();
     await this.syncSettingsWithRust();
     
     await this.initScheduledLogExport();
     window.addEventListener('sync_log_schedule', async () => {
       await this.initScheduledLogExport();
+    });
+
+    // Guarantee a minimum splash duration (450ms) for visual smoothness
+    const elapsed = Date.now() - initStartTime;
+    const delay = Math.max(0, 450 - elapsed);
+    setTimeout(() => {
+      this.isInitializing = false;
+    }, delay);
+  }
+
+  onWindowFocusReopen() {
+    this.isRefreshingTelemetry = true;
+    this.pollCpuStatus().finally(() => {
+      setTimeout(() => {
+        this.isRefreshingTelemetry = false;
+      }, 300);
     });
   }
 
@@ -751,38 +801,48 @@ export class AppComponent implements OnInit, OnDestroy {
     const label = mode === 'bed' ? 'Bed Mode' : mode.toUpperCase();
     this.showToast(`Calibrating for ${label}...`, 'info');
 
+    this.isPowerBusy = true;
     this.cpuMode = mode;
     if (mode === 'performance')                    this.cpuTdp = 55;
     else if (mode === 'balanced' || mode === 'bed') this.cpuTdp = 35;
     else if (mode === 'silent')                    this.cpuTdp = 15;
 
-    const res = await this.ryzenService.setMode(mode);
-    if (res.success) {
-      await new Promise(resolve => setTimeout(resolve, 600));
-      this.showToast(`CPU Mode → ${label}`, 'success');
-      this.pollCpuStatus();
-      await this.saveActiveProfileConfig();
-    } else {
-      this.showToast(res.message || 'Failed to set CPU mode.', 'error');
+    try {
+      const res = await this.ryzenService.setMode(mode);
+      if (res.success) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        this.showToast(`CPU Mode → ${label}`, 'success');
+        this.pollCpuStatus();
+        await this.saveActiveProfileConfig();
+      } else {
+        this.showToast(res.message || 'Failed to set CPU mode.', 'error');
+      }
+    } finally {
+      this.isPowerBusy = false;
     }
   }
 
   async applyCustomTdp() {
     this.showToast('Adjusting thermal limits...', 'info');
 
+    this.isPowerBusy = true;
     this.cpuMode = 'custom';
     if (this.cpuTdp < 8)  this.cpuTdp = 8;
     if (this.cpuTdp > 55) this.cpuTdp = 55;
     if (this.cpuTempLimit < 50) this.cpuTempLimit = 50;
     if (this.cpuTempLimit > 95) this.cpuTempLimit = 95;
-    const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit);
-    if (res.success) {
-      await new Promise(resolve => setTimeout(resolve, 600));
-      this.showToast(`Limits set: TDP ${this.cpuTdp}W · Temp ${this.cpuTempLimit}°C`, 'success');
-      this.pollCpuStatus();
-      await this.saveActiveProfileConfig();
-    } else {
-      this.showToast(res.message || 'Failed to set limits.', 'error');
+    try {
+      const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit);
+      if (res.success) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        this.showToast(`Limits set: TDP ${this.cpuTdp}W · Temp ${this.cpuTempLimit}°C`, 'success');
+        this.pollCpuStatus();
+        await this.saveActiveProfileConfig();
+      } else {
+        this.showToast(res.message || 'Failed to set limits.', 'error');
+      }
+    } finally {
+      this.isPowerBusy = false;
     }
   }
 
@@ -805,6 +865,7 @@ export class AppComponent implements OnInit, OnDestroy {
   async applyFan() {
     this.showToast(this.fanEnabled ? 'Calibrating fan velocity...' : 'Reverting fan to system control...', 'info');
 
+    this.isFanBusy = true;
     let level: string;
     if (this.fanEnabled) {
       const padded = String(this.fanLevel).padStart(2, '0');
@@ -820,6 +881,8 @@ export class AppComponent implements OnInit, OnDestroy {
       await this.saveActiveProfileConfig();
     } catch (err) {
       this.showToast(`Failed to set fan: ${err}`, 'error');
+    } finally {
+      this.isFanBusy = false;
     }
   }
 
@@ -998,46 +1061,55 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async onSelectProfile(profileName: string) {
-    if (profileName === 'custom') {
-      this.profileName = 'custom';
-      this.cpuMode = 'custom';
-      this.showToast('Custom TDP ready — adjust and apply.', 'info');
-      await this.saveActiveProfileConfig();
-      return;
-    }
-    
-    const p = this.profiles.find(item => item.name === profileName);
-    if (p) {
-      this.profileName = p.name;
-      this.cpuTdp = p.powerLimit;
-      this.fanLevel = p.fanLevel;
+    this.isProfilesBusy = true;
+    try {
+      if (profileName === 'custom') {
+        this.profileName = 'custom';
+        this.cpuMode = 'custom';
+        this.showToast('Custom TDP ready — adjust and apply.', 'info');
+        await this.saveActiveProfileConfig();
+        return;
+      }
       
-      if (p.tempLimit !== undefined && p.tempLimit !== null) {
-        this.cpuTempLimit = p.tempLimit;
-      } else {
-        if (p.name === 'performance' || p.name === 'extreme') {
-          this.cpuTempLimit = 90;
-        } else if (p.name === 'table' || p.name === 'laptop') {
-          this.cpuTempLimit = 80;
+      const p = this.profiles.find(item => item.name === profileName);
+      if (p) {
+        this.profileName = p.name;
+        this.cpuTdp = p.powerLimit;
+        this.fanLevel = p.fanLevel;
+        
+        if (p.tempLimit !== undefined && p.tempLimit !== null) {
+          this.cpuTempLimit = p.tempLimit;
         } else {
-          this.cpuTempLimit = 70;
+          if (p.name === 'performance' || p.name === 'extreme') {
+            this.cpuTempLimit = 90;
+          } else if (p.name === 'table' || p.name === 'laptop') {
+            this.cpuTempLimit = 80;
+          } else {
+            this.cpuTempLimit = 70;
+          }
         }
-      }
-      
-      this.cpuMode = (p.isCustom ? 'custom' : p.name) as any;
-      
-      const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit);
-      if (res.success) {
-        this.showToast(`Profile '${p.label}' applied (TDP: ${this.cpuTdp}W, Temp: ${this.cpuTempLimit}°C)`, 'success');
-      } else {
-        this.showToast(res.message || 'Failed to apply profile TDP.', 'error');
-      }
+        
+        this.cpuMode = (p.isCustom ? 'custom' : p.name) as any;
+        
+        const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit);
+        if (res.success) {
+          this.showToast(`Profile '${p.label}' applied (TDP: ${this.cpuTdp}W, Temp: ${this.cpuTempLimit}°C)`, 'success');
+        } else {
+          this.showToast(res.message || 'Failed to apply profile TDP.', 'error');
+        }
 
-      if (this.fanEnabled) {
-        await this.applyFan();
-      } else {
+        if (p.fan === 'manual' && p.fanLevel) {
+          this.fanEnabled = true;
+          await this.applyFan();
+        } else if (p.fan === 'auto') {
+          this.fanEnabled = false;
+          await this.applyFan();
+        }
+
         await this.saveActiveProfileConfig();
       }
+    } finally {
+      this.isProfilesBusy = false;
     }
   }
 

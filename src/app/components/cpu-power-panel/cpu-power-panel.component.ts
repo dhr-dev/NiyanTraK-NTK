@@ -1,13 +1,16 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
 
 @Component({
   selector: 'app-cpu-power-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SkeletonLoaderComponent],
   template: `
-    <div class="card">
+    <app-skeleton-loader *ngIf="loading" type="cpu-power" style="display: block; height: 100%;"></app-skeleton-loader>
+
+    <div *ngIf="!loading" class="card" [class.container-busy]="busy">
       <div class="card-header" style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 4px;">
         <h2 class="section-title" style="margin: 0;">CPU Power & Limits</h2>
         <button class="apply-btn-inline" (click)="apply.emit()" [disabled]="isIntel">Apply</button>
@@ -198,6 +201,11 @@ import { FormsModule } from '@angular/forms';
     .tdp-mode-sub { font-size: 12px; color: #aaa; font-style: italic; }
     .tdp-value { font-size: 26px; font-weight: 600; color: #fff; line-height: 1; text-shadow: 0 0 12px rgba(59, 130, 246, 0.25); }
     .tdp-range-labels { display: flex; justify-content: space-between; font-size: 12px; color: #bbb; }
+    .container-busy {
+      pointer-events: none !important;
+      opacity: 0.65 !important;
+      cursor: wait !important;
+    }
     @media (max-width: 750px) {
       .tdp-value { font-size: 20px !important; }
       .tdp-mode-sub { font-size: 10px !important; }
@@ -207,6 +215,8 @@ import { FormsModule } from '@angular/forms';
   `]
 })
 export class CPUPowerPanelComponent {
+  @Input() loading: boolean = false;
+  @Input() busy: boolean = false;
   @Input() isIntel: boolean = false;
   @Input() mode: string = 'bed';
   @Input() tdp: number = 35;

@@ -1,14 +1,17 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
 
 @Component({
   selector: 'app-profiles-drawer',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SkeletonLoaderComponent],
   template: `
-    <div class="profiles-drawer" [class.profiles-drawer--open]="open" [class.profiles-drawer--non-sticky]="!isSticky">
-      <div class="drawer-cards-wrapper" (mouseenter)="checkOverflow(cardsContainer)">
+    <div class="profiles-drawer" [class.profiles-drawer--open]="open" [class.profiles-drawer--non-sticky]="!isSticky" [class.container-busy]="busy">
+      <app-skeleton-loader *ngIf="loading" type="profiles-drawer" style="display: block; width: 100%;"></app-skeleton-loader>
+
+      <div *ngIf="!loading" class="drawer-cards-wrapper" (mouseenter)="checkOverflow(cardsContainer)">
         <button *ngIf="hasOverflow" class="scroll-btn scroll-btn--left" (click)="cardsContainer.scrollBy({ left: -240, behavior: 'smooth' })" title="Scroll left">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
@@ -271,9 +274,16 @@ import { FormsModule } from '@angular/forms';
     .scroll-btn--right {
       right: 6px;
     }
+    .container-busy {
+      pointer-events: none !important;
+      opacity: 0.65 !important;
+      cursor: wait !important;
+    }
   `]
 })
 export class ProfilesDrawerComponent {
+  @Input() loading: boolean = false;
+  @Input() busy: boolean = false;
   @Input() open: boolean = false;
   @Input() currentProfile: string = '';
   @Input() profiles: any[] = [];
