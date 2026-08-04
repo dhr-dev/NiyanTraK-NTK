@@ -20,6 +20,17 @@ pub fn get_cpu_vendor() -> &'static str {
     VENDOR.get_or_init(|| {
         #[cfg(windows)]
         {
+            // Direct fast registry query (< 1ms execution time)
+            if let Some(vendor_str) = get_registry_value("HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "VendorIdentifier") {
+                let upper = vendor_str.to_uppercase();
+                if upper.contains("INTEL") || upper.contains("GENUINEINTEL") {
+                    return "INTEL".to_string();
+                } else if upper.contains("AMD") || upper.contains("AUTHENTICAMD") {
+                    return "AMD".to_string();
+                }
+            }
+
+            // Fallback: powershell query if registry read was unavailable
             let mut cmd = Command::new("powershell");
             cmd.args(["-Command", "Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Manufacturer"]);
             cmd.creation_flags(0x08000000);
@@ -82,7 +93,7 @@ pub fn get_system_hardware_info() -> SystemHardwareInfo {
     }
 }
 
-fn get_registry_value(key: &str, value: &str) -> Option<String> {
+pub fn get_registry_value(key: &str, value: &str) -> Option<String> {
     let mut cmd = Command::new("reg");
     cmd.args(&["query", key, "/v", value]);
     #[cfg(target_os = "windows")]

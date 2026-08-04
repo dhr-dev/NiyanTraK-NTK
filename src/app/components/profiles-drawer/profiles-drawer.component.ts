@@ -32,7 +32,7 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
                 <button *ngIf="p.isCustom" class="delete-preset-btn" (click)="onDelete($event, p.name)" title="Delete custom preset">🗑️</button>
               </div>
             </div>
-            <div class="drawer-card-spec">{{ p.powerLimit }}W · {{ p.tempLimit }}°C · {{ p.fanLabel }}</div>
+            <div class="drawer-card-spec">{{ p.powerLimit }}W · {{ p.tempLimit }}°C<ng-container *ngIf="p.skinTempLimit"> · {{ p.skinTempLimit }}°C</ng-container> · {{ p.fanLabel }}</div>
           </div>
           <div class="drawer-card"
             [class.drawer-card--active]="currentProfile === 'custom'"
@@ -80,9 +80,9 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       transition: max-height 300ms cubic-bezier(0.4,0,0.2,1), opacity 200ms ease, margin 300ms cubic-bezier(0.4,0,0.2,1), padding 200ms ease;
     }
     .profiles-drawer--open {
-      max-height: 100px;
+      max-height: 68px;
       opacity: 1;
-      margin: 8px 59px 0 16px;
+      margin: 6px 59px 0 16px;
       padding: 0;
     }
     .profiles-drawer--non-sticky {
@@ -99,18 +99,22 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
     /* Inline Custom Form inside Card */
     .custom-form {
       display: flex;
-      flex-direction: column;
-      gap: 6px;
+      align-items: center;
+      gap: 4px;
       width: 100%;
+      height: 100%;
     }
     .custom-preset-input {
-      width: 100%;
+      flex: 1;
+      min-width: 0;
       background: #1e1e1e;
       border: 1px solid #333;
-      border-radius: 6px;
+      border-radius: 4px;
       color: #e0e0e0;
-      font-size: 12px;
-      padding: 4px 8px;
+      font-size: 11px;
+      padding: 2px 6px;
+      height: 22px;
+      box-sizing: border-box;
       outline: none;
       transition: border-color 150ms ease, box-shadow 150ms ease;
     }
@@ -119,38 +123,42 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
     }
     .custom-save-btn {
-      width: 100%;
       background: #3b82f6;
       border: none;
-      border-radius: 6px;
+      border-radius: 4px;
       color: #ffffff;
-      font-size: 11.5px;
+      font-size: 10.5px;
       font-weight: 600;
-      padding: 4px 0;
+      padding: 2px 7px;
+      height: 22px;
       cursor: pointer;
       text-align: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
       transition: background 150ms ease, transform 100ms ease;
     }
     .custom-save-btn:hover {
       background: #2563eb;
     }
     .custom-save-btn:active {
-      transform: scale(0.97);
+      transform: scale(0.95);
     }
     .drawer-cards {
       display: flex;
-      gap: 8px;
+      gap: 12px;
       padding: 4px 0;
       overflow-x: auto;
     }
     .drawer-cards::-webkit-scrollbar { display: none; }
     .drawer-card {
       flex-shrink: 0;
-      width: 160px;
+      width: 165px;
       background: #171717;
       border: 1px solid #242424;
-      border-radius: 10px;
-      padding: 10px 12px;
+      border-radius: 8px;
+      padding: 6px 10px;
       cursor: pointer;
       transition: background 150ms, border-color 150ms;
     }
@@ -161,7 +169,7 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       border-top-color: #1a3a5a;
       border-right-color: #1a3a5a;
       border-bottom-color: #1a3a5a;
-      border-radius: 0 10px 10px 0;
+      border-radius: 0 8px 8px 0;
     }
     .drawer-card--active .drawer-card-spec {
       color: #a3cfff;
@@ -173,12 +181,12 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       justify-content: space-between;
       gap: 4px;
     }
-    .drawer-card-name { font-size: 13px; font-weight: 600; color: #ddd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .drawer-card-name { font-size: 12px; font-weight: 600; color: #ddd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .drawer-card-spec {
-      font-size: 11px;
+      font-size: 10px;
       color: #888;
       text-transform: uppercase;
-      margin-top: 3px;
+      margin-top: 1px;
       letter-spacing: 0.03em;
       white-space: nowrap;
       overflow: hidden;

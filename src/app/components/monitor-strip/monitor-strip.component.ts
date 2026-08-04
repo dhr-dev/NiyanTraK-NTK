@@ -17,11 +17,9 @@ export interface ShowLineConfig {
   standalone: true,
   imports: [CommonModule, SkeletonLoaderComponent],
   template: `
-    <div class="monitor-strip" [class.monitor-strip--compact]="compactMode" [class.monitor-strip--non-sticky]="!isSticky">
-      <app-skeleton-loader *ngIf="loading" type="monitor-strip" style="display: block; width: 100%;"></app-skeleton-loader>
-
+    <div class="monitor-strip" [class.monitor-strip--compact]="compactMode" [class.monitor-strip--non-sticky]="!isSticky" [class.skeleton-active]="loading">
       <!-- NORMAL MODE LAYOUT -->
-      <ng-container *ngIf="!loading && !compactMode">
+      <ng-container *ngIf="!compactMode">
         <!-- TOP ROW: CPU PACKAGE POWER (100% width) -->
         <div class="monitor-row-top">
           <div class="monitor-seg monitor-seg--full font-sans" style="padding-bottom:22px;">
@@ -371,6 +369,44 @@ export interface ShowLineConfig {
       flex-shrink: 0;
       user-select: none;
       position: relative;
+    }
+    
+    /* ─── SHIMMER FROM STRUCTURE SKELETON RULES ─── */
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .skeleton-active .live-watt-val,
+    .skeleton-active .live-watt-limit,
+    .skeleton-active .scheme-badge,
+    .skeleton-active .monitor-peak,
+    .skeleton-active .monitor-constants-row span,
+    .skeleton-active .limit-grid-item-inline,
+    .skeleton-active .telemetry-item .lbl,
+    .skeleton-active .telemetry-item .val,
+    .skeleton-active .telemetry-item .limit-val,
+    .skeleton-active .pill-btn,
+    .skeleton-active .time-pill-custom {
+      color: transparent !important;
+      background: linear-gradient(90deg, rgba(35, 35, 42, 0.6) 25%, rgba(70, 70, 85, 0.7) 50%, rgba(35, 35, 42, 0.6) 75%) !important;
+      background-size: 200% 100% !important;
+      animation: shimmer 1.4s infinite linear !important;
+      border-radius: 4px !important;
+      border-color: transparent !important;
+      box-shadow: none !important;
+      user-select: none !important;
+      pointer-events: none !important;
+    }
+    .skeleton-active .graph-container {
+      background: linear-gradient(90deg, rgba(25, 25, 30, 0.6) 25%, rgba(55, 55, 65, 0.7) 50%, rgba(25, 25, 30, 0.6) 75%) !important;
+      background-size: 200% 100% !important;
+      animation: shimmer 1.4s infinite linear !important;
+      border-color: rgba(255, 255, 255, 0.05) !important;
+    }
+    .skeleton-active .monitor-graph,
+    .skeleton-active .graph-y-axis,
+    .skeleton-active .graph-tick-labels-overlay {
+      opacity: 0 !important;
     }
     .monitor-strip--non-sticky {
       padding-left: 0 !important;

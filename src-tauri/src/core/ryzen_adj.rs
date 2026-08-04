@@ -345,7 +345,7 @@ pub fn set_silent_mode() -> RyzenAdjResponse {
     ])
 }
 
-pub fn set_custom_limits(mut tdp_watts: u32, mut temp_limit: u32) -> RyzenAdjResponse {
+pub fn set_custom_limits(mut tdp_watts: u32, mut temp_limit: u32, skin_temp_limit: Option<u32>) -> RyzenAdjResponse {
     if tdp_watts < 8 {
         tdp_watts = 8;
     } else if tdp_watts > 55 {
@@ -356,68 +356,108 @@ pub fn set_custom_limits(mut tdp_watts: u32, mut temp_limit: u32) -> RyzenAdjRes
     } else if temp_limit > 95 {
         temp_limit = 95;
     }
+    let mut skin_limit = skin_temp_limit.unwrap_or(56);
+    if skin_limit < 35 {
+        skin_limit = 35;
+    } else if skin_limit > 65 {
+        skin_limit = 65;
+    }
     let tdp_mw = tdp_watts * 1000;
     let tdp_str = tdp_mw.to_string();
     let temp_str = temp_limit.to_string();
+    let skin_str = skin_limit.to_string();
     run_ryzenadj(&[
         &format!("--stapm-limit={}", tdp_str),
         &format!("--fast-limit={}", tdp_str),
         &format!("--slow-limit={}", tdp_str),
         &format!("--tctl-temp={}", temp_str),
-        "--apu-skin-temp=56",
+        &format!("--apu-skin-temp={}", skin_str),
     ])
 }
 
 pub fn get_dgpu_brand() -> &'static str {
     static BRAND: OnceLock<String> = OnceLock::new();
     BRAND.get_or_init(|| {
-        let mut cmd = Command::new("powershell");
-        cmd.args(["-Command", "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"]);
         #[cfg(windows)]
-        cmd.creation_flags(0x08000000);
-        
-        if let Ok(output) = cmd.output() {
-            let names = String::from_utf8_lossy(&output.stdout).to_uppercase();
-            if names.contains("NVIDIA") || names.contains("GEFORCE") || names.contains("RTX") || names.contains("GTX") {
-                "NVIDIA".to_string()
-            } else if names.contains("RADEON") || names.contains("AMD") {
-                if names.contains("NVIDIA") {
-                    "NVIDIA".to_string()
-                } else {
-                    "AMD".to_string()
+        {
+            // Try fast registry lookups across display adapter class keys
+            for idx in ["0000", "0001", "0002"] {
+                let key = format!("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{}", idx);
+                if let Some(desc) = crate::core::system_info::get_registry_value(&key, "DriverDesc") {
+                    let upper = desc.to_uppercase();
+                    if upper.contains("NVIDIA") || upper.contains("GEFORCE") || upper.contains("RTX") || upper.contains("GTX") {
+                        return "NVIDIA".to_string();
+                    } else if upper.contains("RADEON") || upper.contains("AMD") {
+                        return "AMD".to_string();
+                    }
                 }
-            } else {
-                "UNKNOWN".to_string()
             }
-        } else {
-            "UNKNOWN".to_string()
+
+            // Fallback: powershell query if registry scan yielded no brand match
+            let mut cmd = Command::new("powershell");
+            cmd.args(["-Command", "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name"]);
+            cmd.creation_flags(0x08000000);
+            
+            if let Ok(output) = cmd.output() {
+                let names = String::from_utf8_lossy(&output.stdout).to_uppercase();
+                if names.contains("NVIDIA") || names.contains("GEFORCE") || names.contains("RTX") || names.contains("GTX") {
+                    return "NVIDIA".to_string();
+                } else if names.contains("RADEON") || names.contains("AMD") {
+                    if names.contains("NVIDIA") {
+                        return "NVIDIA".to_string();
+                    } else {
+                        return "AMD".to_string();
+                    }
+                }
+            }
         }
+        "UNKNOWN".to_string()
     })
 }
 
 pub fn get_cpu_brand_name() -> &'static str {
     static CPU_NAME: OnceLock<String> = OnceLock::new();
     CPU_NAME.get_or_init(|| {
-        let mut cmd = Command::new("powershell");
-        cmd.args(["-Command", "Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Name"]);
         #[cfg(windows)]
-        cmd.creation_flags(0x08000000);
-        
-        if let Ok(output) = cmd.output() {
-            let raw_name = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            let clean = raw_name
-                .split(" w/")
-                .next()
-                .unwrap_or(&raw_name)
-                .split(" with")
-                .next()
-                .unwrap_or(&raw_name)
-                .trim()
-                .to_string();
-            clean
-        } else {
-            "AMD Ryzen CPU".to_string()
+        {
+            // Direct fast registry query (< 1ms execution time)
+            if let Some(raw_name) = crate::core::system_info::get_registry_value("HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "ProcessorNameString") {
+                let clean = raw_name
+                    .split(" w/")
+                    .next()
+                    .unwrap_or(&raw_name)
+                    .split(" with")
+                    .next()
+                    .unwrap_or(&raw_name)
+                    .trim()
+                    .to_string();
+                if !clean.is_empty() {
+                    return clean;
+                }
+            }
+
+            // Fallback: powershell query if registry read was unavailable
+            let mut cmd = Command::new("powershell");
+            cmd.args(["-Command", "Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Name"]);
+            cmd.creation_flags(0x08000000);
+            
+            if let Ok(output) = cmd.output() {
+                let raw_name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                let clean = raw_name
+                    .split(" w/")
+                    .next()
+                    .unwrap_or(&raw_name)
+                    .split(" with")
+                    .next()
+                    .unwrap_or(&raw_name)
+                    .trim()
+                    .to_string();
+                if !clean.is_empty() {
+                    return clean;
+                }
+            }
         }
+        "AMD Ryzen CPU".to_string()
     })
 }
 

@@ -7,52 +7,85 @@ import { CommonModule } from '@angular/common';
   imports: [CommonModule],
   template: `
     <div class="skeleton-container" [ngClass]="'skeleton-container--' + type">
-      <!-- Monitor Strip Telemetry Skeleton -->
+      <!-- Monitor Strip Telemetry Skeleton (Exact 281px Height, 0px Shift) -->
       <ng-container *ngIf="type === 'monitor-strip'">
-        <div class="skeleton-seg skeleton-seg--full">
-          <div class="skeleton-row">
-            <div class="skeleton-bar skeleton-bar--title"></div>
-            <div class="skeleton-bar skeleton-bar--pill"></div>
+        <div class="skeleton-monitor-wrap">
+          <!-- TOP ROW: CPU PACKAGE POWER (132px height) -->
+          <div class="skeleton-seg skeleton-seg--full">
+            <div class="skeleton-row">
+              <div class="skeleton-bar skeleton-bar--title"></div>
+              <div class="skeleton-bar skeleton-bar--pill"></div>
+            </div>
+            <div class="skeleton-row" style="margin-top: 8px;">
+              <div class="skeleton-bar skeleton-bar--val-big"></div>
+              <div class="skeleton-bar skeleton-bar--graph" style="height: 60px;"></div>
+              <div class="skeleton-col">
+                <div class="skeleton-bar skeleton-bar--mini"></div>
+                <div class="skeleton-bar skeleton-bar--mini"></div>
+                <div class="skeleton-bar skeleton-bar--mini"></div>
+              </div>
+            </div>
           </div>
-          <div class="skeleton-row" style="margin-top: 8px;">
-            <div class="skeleton-bar skeleton-bar--val-big"></div>
-            <div class="skeleton-bar skeleton-bar--graph"></div>
-            <div class="skeleton-col">
-              <div class="skeleton-bar skeleton-bar--mini"></div>
-              <div class="skeleton-bar skeleton-bar--mini"></div>
-              <div class="skeleton-bar skeleton-bar--mini"></div>
+
+          <!-- BOTTOM ROW: THERMALS & FANS (137px height, 50/50 split) -->
+          <div class="skeleton-row-bottom">
+            <!-- THERMALS SKELETON -->
+            <div class="skeleton-seg skeleton-seg--half">
+              <div class="skeleton-row">
+                <div class="skeleton-bar skeleton-bar--title"></div>
+                <div class="skeleton-bar skeleton-bar--pill"></div>
+              </div>
+              <div class="skeleton-row" style="margin-top: 6px;">
+                <div class="skeleton-bar skeleton-bar--val-med"></div>
+                <div class="skeleton-bar skeleton-bar--val-med"></div>
+              </div>
+              <div class="skeleton-bar skeleton-bar--graph" style="margin-top: 6px; height: 50px;"></div>
+            </div>
+
+            <!-- FANS SKELETON -->
+            <div class="skeleton-seg skeleton-seg--half">
+              <div class="skeleton-row">
+                <div class="skeleton-bar skeleton-bar--title"></div>
+                <div class="skeleton-bar skeleton-bar--pill"></div>
+              </div>
+              <div class="skeleton-row" style="margin-top: 6px;">
+                <div class="skeleton-bar skeleton-bar--val-med"></div>
+              </div>
+              <div class="skeleton-bar skeleton-bar--graph" style="margin-top: 6px; height: 50px;"></div>
             </div>
           </div>
         </div>
       </ng-container>
 
-      <!-- Fan Control Card Skeleton -->
+      <!-- Fan Control Card Skeleton (Exact 220px Height) -->
       <ng-container *ngIf="type === 'fan-control'">
         <div class="skeleton-card">
           <div class="skeleton-row">
             <div class="skeleton-bar skeleton-bar--header"></div>
             <div class="skeleton-bar skeleton-bar--pill-group"></div>
           </div>
-          <div class="skeleton-bar skeleton-bar--slider" style="margin-top: 14px;"></div>
-          <div class="skeleton-row" style="margin-top: 12px;">
+          <div class="skeleton-bar skeleton-bar--slider" style="margin-top: 10px;"></div>
+          <div class="skeleton-row" style="margin-top: 10px;">
             <div class="skeleton-bar skeleton-bar--val-med"></div>
             <div class="skeleton-bar skeleton-bar--gear"></div>
           </div>
-          <div class="skeleton-bar skeleton-bar--btn" style="margin-top: 16px;"></div>
+          <div class="skeleton-bar skeleton-bar--btn" style="margin-top: 12px;"></div>
         </div>
       </ng-container>
 
-      <!-- CPU Power Panel Card Skeleton -->
+      <!-- CPU Power Panel Card Skeleton (Exact 220px Height) -->
       <ng-container *ngIf="type === 'cpu-power'">
         <div class="skeleton-card">
           <div class="skeleton-row">
             <div class="skeleton-bar skeleton-bar--header"></div>
             <div class="skeleton-bar skeleton-bar--pill"></div>
           </div>
-          <div class="skeleton-bar skeleton-bar--val-med" style="margin-top: 10px;"></div>
-          <div class="skeleton-bar skeleton-bar--slider" style="margin-top: 8px;"></div>
-          <div class="skeleton-bar skeleton-bar--val-med" style="margin-top: 14px;"></div>
-          <div class="skeleton-bar skeleton-bar--slider" style="margin-top: 8px;"></div>
+          <div class="skeleton-bar skeleton-bar--val-med" style="margin-top: 6px;"></div>
+          <div class="skeleton-bar skeleton-bar--slider" style="margin-top: 4px;"></div>
+          <div class="skeleton-bar skeleton-bar--val-med" style="margin-top: 8px;"></div>
+          <div class="skeleton-bar skeleton-bar--slider" style="margin-top: 4px;"></div>
+          <div class="skeleton-bar skeleton-bar--val-med" style="margin-top: 8px;"></div>
+          <div class="skeleton-bar skeleton-bar--slider" style="margin-top: 4px;"></div>
         </div>
       </ng-container>
 
@@ -80,6 +113,19 @@ import { CommonModule } from '@angular/common';
       pointer-events: none;
     }
 
+    .skeleton-monitor-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+    }
+
+    .skeleton-row-bottom {
+      display: flex;
+      gap: 12px;
+      width: 100%;
+    }
+
     /* ── Shimmer Base Animation ── */
     .skeleton-bar {
       background: linear-gradient(90deg, rgba(30, 30, 35, 0.4) 25%, rgba(50, 50, 60, 0.5) 50%, rgba(30, 30, 35, 0.4) 75%);
@@ -96,9 +142,11 @@ import { CommonModule } from '@angular/common';
     /* ── Containers ── */
     .skeleton-card {
       width: 100%;
-      height: 100%;
-      min-height: 180px;
-      padding: 16px;
+      height: 220px;
+      min-height: 220px;
+      max-height: 220px;
+      box-sizing: border-radius;
+      padding: 12px 14px;
       background: rgba(20, 20, 24, 0.5);
       border: 1px solid rgba(255, 255, 255, 0.06);
       border-radius: 14px;
@@ -109,14 +157,28 @@ import { CommonModule } from '@angular/common';
     }
 
     .skeleton-seg {
-      width: 100%;
-      padding: 12px 16px;
-      background: rgba(20, 20, 24, 0.5);
-      border: 1px solid rgba(255, 255, 255, 0.06);
-      border-radius: 12px;
-      backdrop-filter: blur(16px);
       display: flex;
       flex-direction: column;
+      padding: 10px 16px;
+      gap: 4px;
+      background: #171717;
+      border: 1px solid #242424;
+      border-radius: 12px;
+      box-sizing: border-box;
+    }
+    .skeleton-seg--full {
+      width: 100%;
+      height: 132px;
+      min-height: 132px;
+      max-height: 132px;
+      padding-bottom: 22px;
+    }
+    .skeleton-seg--half {
+      width: 50%;
+      flex: 1;
+      height: 137px;
+      min-height: 137px;
+      max-height: 137px;
     }
 
     .skeleton-drawer {
@@ -150,10 +212,10 @@ import { CommonModule } from '@angular/common';
     .skeleton-bar--pill     { width: 70px; height: 22px; border-radius: 9999px; }
     .skeleton-bar--pill-group { width: 140px; height: 24px; border-radius: 8px; }
     .skeleton-bar--val-big  { width: 90px; height: 32px; }
-    .skeleton-bar--val-med  { width: 120px; height: 24px; }
+    .skeleton-bar--val-med  { width: 100px; height: 18px; }
     .skeleton-bar--graph    { flex: 1; height: 48px; border-radius: 8px; }
     .skeleton-bar--mini     { width: 100%; height: 12px; }
-    .skeleton-bar--slider   { width: 100%; height: 10px; border-radius: 9999px; }
+    .skeleton-bar--slider   { width: 100%; height: 6px; border-radius: 9999px; }
     .skeleton-bar--gear     { width: 28px; height: 28px; border-radius: 50%; }
     .skeleton-bar--btn      { width: 100%; height: 32px; border-radius: 8px; }
     .skeleton-bar--body     { width: 100%; height: 90px; }

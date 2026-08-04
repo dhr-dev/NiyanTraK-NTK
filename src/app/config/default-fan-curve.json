@@ -1,0 +1,27 @@
+{
+  "default_points": [
+    { "temp": 40, "level": 9  },
+    { "temp": 50, "level": 14 },
+    { "temp": 60, "level": 19 },
+    { "temp": 70, "level": 24 },
+    { "temp": 80, "level": 29 },
+    { "temp": 90, "level": 39 }
+  ],
+  "default_skin_points": [
+    { "temp": 35, "level": 8  },
+    { "temp": 40, "level": 14 },
+    { "temp": 44, "level": 20 },
+    { "temp": 48, "level": 27 },
+    { "temp": 50, "level": 33 },
+    { "temp": 52, "level": 39 }
+  ],
+  "default_params": {
+    "enabled": false,
+    "use_core_curve": true,
+    "use_skin_curve": false,
+    "instant_spool_temp": 85,
+    "average_poll_size": 3,
+    "cooldown_secs": 10,
+    "advanced": false
+  }
+}

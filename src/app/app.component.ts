@@ -184,6 +184,8 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
                     (tdpChange)="cpuTdp = $event; cpuMode = 'custom'; profileName = 'custom'"
                     [tempLimit]="cpuTempLimit"
                     (tempLimitChange)="cpuTempLimit = $event; cpuMode = 'custom'; profileName = 'custom'"
+                    [skinTempLimit]="cpuSkinTempLimit"
+                    (skinTempLimitChange)="cpuSkinTempLimit = $event; cpuMode = 'custom'; profileName = 'custom'"
                     (apply)="applyCustomTdp()"
                   ></app-cpu-power-panel>
                 </aside>
@@ -262,6 +264,8 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
       overflow: hidden;
       position: relative;
       transition: all 150ms ease;
+      will-change: transform;
+      transform: translateZ(0);
     }
     .main-frame-body--blended {
       border-top: none !important;
@@ -275,7 +279,7 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      padding: 8px 59px 16px 16px;
+      padding: 16px 59px 16px 16px;
     }
     .viewport::-webkit-scrollbar { width: 4px; }
     .viewport::-webkit-scrollbar-track { background: transparent; }
@@ -373,6 +377,7 @@ export class AppComponent implements OnInit, OnDestroy {
   // CPU state
   cpuTdp = 35;
   cpuTempLimit = 90;
+  cpuSkinTempLimit = 56;
   cpuMode: 'performance' | 'balanced' | 'silent' | 'custom' | 'bed' = 'bed';
   cpuLimits: any = null;
   cpuErrorMsg = '';
@@ -398,14 +403,14 @@ export class AppComponent implements OnInit, OnDestroy {
   private pollInterval: any;
 
   readonly durationPresets = [
-    { label: '30s',    value: 30   },
-    { label: '1 min',  value: 60   },
-    { label: '5 min',  value: 300  },
-    { label: '10 min', value: 600  },
+    { label: '30s', value: 30 },
+    { label: '1 min', value: 60 },
+    { label: '5 min', value: 300 },
+    { label: '10 min', value: 600 },
     { label: '30 min', value: 1800 }
   ];
   readonly intensityPresets = ['Light', 'Medium', 'Heavy', 'Maximum'];
-  readonly threadCores = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16];
+  readonly threadCores = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
   profiles: any[] = [...DEFAULT_PROFILES.map(p => ({ ...p }))];
 
@@ -414,19 +419,19 @@ export class AppComponent implements OnInit, OnDestroy {
   get monitorMetrics() {
     const limits = this.cpuLimits;
     return {
-      fastPpt:      limits?.fast_value ?? 0,
+      fastPpt: limits?.fast_value ?? 0,
       fastPptLimit: limits?.fast_limit ?? 0,
-      slowPpt:      limits?.slow_value ?? 0,
+      slowPpt: limits?.slow_value ?? 0,
       slowPptLimit: limits?.slow_limit ?? 0,
-      slowTime:     limits?.slow_time ?? 0,
-      temp:         limits?.tctl_value ?? 0,
-      tempLimit:    limits?.tctl_limit ?? 0,
-      stapm:        limits?.stapm_value ?? 0,
-      stapmLimit:   limits?.stapm_limit ?? 0,
-      stapmTime:    limits?.stapm_time ?? 0,
-      apuSkin:      limits?.apu_skin_value ?? 0,
+      slowTime: limits?.slow_time ?? 0,
+      temp: limits?.tctl_value ?? 0,
+      tempLimit: limits?.tctl_limit ?? 0,
+      stapm: limits?.stapm_value ?? 0,
+      stapmLimit: limits?.stapm_limit ?? 0,
+      stapmTime: limits?.stapm_time ?? 0,
+      apuSkin: limits?.apu_skin_value ?? 0,
       apuSkinLimit: limits?.apu_skin_limit ?? 0,
-      dgpuSkin:     limits?.dgpu_skin_value ?? 0,
+      dgpuSkin: limits?.dgpu_skin_value ?? 0,
       dgpuSkinLimit: limits?.dgpu_skin_limit ?? 0,
       activeFanLevel: limits?.smart_fan_active_level ?? 0
     };
@@ -573,6 +578,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   resetPeaks() {
+    this.isRefreshingTelemetry = true;
     this.peakFastPpt = 0;
     this.peakSlowPpt = 0;
     this.peakTemp = 0;
@@ -583,6 +589,9 @@ export class AppComponent implements OnInit, OnDestroy {
     } else {
       this.showToast('Peak telemetry & graph history reset!', 'success');
     }
+    setTimeout(() => {
+      this.isRefreshingTelemetry = false;
+    }, 350);
   }
 
   // ── Lifecycle ──
@@ -590,7 +599,7 @@ export class AppComponent implements OnInit, OnDestroy {
   async ngOnInit() {
     const urlParams = new URLSearchParams(window.location.search);
     this.isWidget = urlParams.get('window') === 'widget';
-    
+
     if (this.isWidget) {
       this.isInitializing = false;
       return;
@@ -618,6 +627,12 @@ export class AppComponent implements OnInit, OnDestroy {
       win.listen('tauri://resize', () => {
         this.updateStickyBehavior();
       });
+      win.listen('tauri://maximize', () => {
+        this.updateStickyBehavior();
+      });
+      win.listen('tauri://unmaximize', () => {
+        this.updateStickyBehavior();
+      });
       win.listen('tauri://focus', () => {
         this.onWindowFocusReopen();
       });
@@ -637,7 +652,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.initStatusText = 'Synchronizing Thermal Fan Curves...';
     await this.fanCurveService.syncWithBackend();
     await this.syncSettingsWithRust();
-    
+
     await this.initScheduledLogExport();
     window.addEventListener('sync_log_schedule', async () => {
       await this.initScheduledLogExport();
@@ -652,6 +667,11 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   onWindowFocusReopen() {
+    // Pre-warm sticky layout synchronously so Angular renders the correct layout
+    // immediately on focus, before the async isMaximized() resolves.
+    // This eliminates the ~15px downward shift visible on window restore.
+    this.isStickyMonitor = window.innerWidth > 750;
+    this.updateStickyBehavior();
     this.isRefreshingTelemetry = true;
     this.pollCpuStatus().finally(() => {
       setTimeout(() => {
@@ -667,9 +687,10 @@ export class AppComponent implements OnInit, OnDestroy {
         this.profileName = config.activeProfileName || '';
         this.cpuTdp = config.customTdp ?? 35;
         this.cpuTempLimit = config.customTempLimit ?? 80;
+        this.cpuSkinTempLimit = config.customSkinTempLimit ?? 56;
         this.fanLevel = config.fanLevel ?? 30;
         this.fanEnabled = config.fanEnabled ?? false;
-        
+
         // Find if this is a standard profile to align the cpuMode
         const p = this.profiles.find(item => item.name === this.profileName);
         if (p) {
@@ -695,6 +716,7 @@ export class AppComponent implements OnInit, OnDestroy {
         activeProfileName: this.profileName,
         customTdp: this.cpuTdp,
         customTempLimit: this.cpuTempLimit,
+        customSkinTempLimit: this.cpuSkinTempLimit,
         fanLevel: this.fanLevel,
         fanEnabled: this.fanEnabled
       };
@@ -727,9 +749,9 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    if (this.pollInterval)       clearInterval(this.pollInterval);
+    if (this.pollInterval) clearInterval(this.pollInterval);
     if (this.stressTimerInterval) clearInterval(this.stressTimerInterval);
-    if (this.stressActive)       this.ryzenService.stopCpuStress();
+    if (this.stressActive) this.ryzenService.stopCpuStress();
     if (this.scheduledExportInterval) {
       clearInterval(this.scheduledExportInterval);
     }
@@ -789,6 +811,9 @@ export class AppComponent implements OnInit, OnDestroy {
       if (this.cpuMode !== 'custom' && this.cpuLimits.tctl_limit !== undefined && this.cpuLimits.tctl_limit !== null && this.cpuLimits.tctl_limit >= 50) {
         this.cpuTempLimit = Math.round(this.cpuLimits.tctl_limit);
       }
+      if (this.cpuMode !== 'custom' && this.cpuLimits.apu_skin_limit !== undefined && this.cpuLimits.apu_skin_limit !== null && this.cpuLimits.apu_skin_limit >= 35) {
+        this.cpuSkinTempLimit = Math.round(this.cpuLimits.apu_skin_limit);
+      }
     } else {
       this.cpuLimits = null;
       this.cpuErrorMsg = res.message || 'RyzenAdj requires Administrator privileges.';
@@ -803,9 +828,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
     this.isPowerBusy = true;
     this.cpuMode = mode;
-    if (mode === 'performance')                    this.cpuTdp = 55;
+    if (mode === 'performance') this.cpuTdp = 55;
     else if (mode === 'balanced' || mode === 'bed') this.cpuTdp = 35;
-    else if (mode === 'silent')                    this.cpuTdp = 15;
+    else if (mode === 'silent') this.cpuTdp = 15;
 
     try {
       const res = await this.ryzenService.setMode(mode);
@@ -827,15 +852,17 @@ export class AppComponent implements OnInit, OnDestroy {
 
     this.isPowerBusy = true;
     this.cpuMode = 'custom';
-    if (this.cpuTdp < 8)  this.cpuTdp = 8;
+    if (this.cpuTdp < 8) this.cpuTdp = 8;
     if (this.cpuTdp > 55) this.cpuTdp = 55;
     if (this.cpuTempLimit < 50) this.cpuTempLimit = 50;
     if (this.cpuTempLimit > 95) this.cpuTempLimit = 95;
+    if (this.cpuSkinTempLimit < 35) this.cpuSkinTempLimit = 35;
+    if (this.cpuSkinTempLimit > 65) this.cpuSkinTempLimit = 65;
     try {
-      const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit);
+      const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit, this.cpuSkinTempLimit);
       if (res.success) {
         await new Promise(resolve => setTimeout(resolve, 600));
-        this.showToast(`Limits set: TDP ${this.cpuTdp}W · Temp ${this.cpuTempLimit}°C`, 'success');
+        this.showToast(`Limits set: TDP ${this.cpuTdp}W · Core ${this.cpuTempLimit}°C · Skin ${this.cpuSkinTempLimit}°C`, 'success');
         this.pollCpuStatus();
         await this.saveActiveProfileConfig();
       } else {
@@ -849,12 +876,12 @@ export class AppComponent implements OnInit, OnDestroy {
   // ── Fan ──
 
   getRpm(level: number): number {
-    if (level === 8)                return 800;
-    if (level === 9)                return 1200;
+    if (level === 8) return 800;
+    if (level === 9) return 1200;
     if (level >= 10 && level <= 19) return 1600 + (level - 10) * 100;
-    if (level === 29)               return 4200;
+    if (level === 29) return 4200;
     if (level >= 20 && level <= 28) return 3200 + (level - 20) * 100;
-    if (level >= 30)                return 4800 + (level - 30) * 100;
+    if (level >= 30) return 4800 + (level - 30) * 100;
     return 800;
   }
 
@@ -943,7 +970,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const dataStr = await this.ryzenService.loadCustomPresets();
       const custom = JSON.parse(dataStr || '[]');
-      
+
       const standardPinsStr = localStorage.getItem('pinned_standard_presets');
       const standardPins = JSON.parse(standardPinsStr || '[]');
 
@@ -971,7 +998,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!trimmed) return;
 
     const existingIndex = this.profiles.findIndex(p => p.label.toLowerCase() === trimmed.toLowerCase() && p.isCustom);
-    
+
     let presetObj: any;
     if (existingIndex !== -1) {
       presetObj = this.profiles[existingIndex];
@@ -979,6 +1006,7 @@ export class AppComponent implements OnInit, OnDestroy {
       presetObj.fanLevel = this.fanLevel;
       presetObj.fanLabel = `${this.getRpm(this.fanLevel)} RPM`;
       presetObj.tempLimit = this.cpuTempLimit;
+      presetObj.skinTempLimit = this.cpuSkinTempLimit;
     } else {
       const id = 'custom_' + Date.now();
       presetObj = {
@@ -989,7 +1017,8 @@ export class AppComponent implements OnInit, OnDestroy {
         fanLabel: `${this.getRpm(this.fanLevel)} RPM`,
         label: trimmed,
         isCustom: true,
-        tempLimit: this.cpuTempLimit
+        tempLimit: this.cpuTempLimit,
+        skinTempLimit: this.cpuSkinTempLimit
       };
       this.profiles.push(presetObj);
     }
@@ -1038,7 +1067,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const p = this.profiles.find(item => item.name === name);
     if (!p) return;
     p.isPinned = !p.isPinned;
-    
+
     const standardPins = this.profiles.filter(item => !item.isCustom && item.isPinned).map(item => item.name);
     localStorage.setItem('pinned_standard_presets', JSON.stringify(standardPins));
 
@@ -1070,13 +1099,13 @@ export class AppComponent implements OnInit, OnDestroy {
         await this.saveActiveProfileConfig();
         return;
       }
-      
+
       const p = this.profiles.find(item => item.name === profileName);
       if (p) {
         this.profileName = p.name;
         this.cpuTdp = p.powerLimit;
         this.fanLevel = p.fanLevel;
-        
+
         if (p.tempLimit !== undefined && p.tempLimit !== null) {
           this.cpuTempLimit = p.tempLimit;
         } else {
@@ -1088,12 +1117,16 @@ export class AppComponent implements OnInit, OnDestroy {
             this.cpuTempLimit = 70;
           }
         }
-        
+
+        if (p.skinTempLimit !== undefined && p.skinTempLimit !== null) {
+          this.cpuSkinTempLimit = p.skinTempLimit;
+        }
+
         this.cpuMode = (p.isCustom ? 'custom' : p.name) as any;
-        
-        const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit);
+
+        const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit, this.cpuSkinTempLimit);
         if (res.success) {
-          this.showToast(`Profile '${p.label}' applied (TDP: ${this.cpuTdp}W, Temp: ${this.cpuTempLimit}°C)`, 'success');
+          this.showToast(`Profile '${p.label}' applied (TDP: ${this.cpuTdp}W, Temp: ${this.cpuTempLimit}°C, Skin: ${this.cpuSkinTempLimit}°C)`, 'success');
         } else {
           this.showToast(res.message || 'Failed to apply profile TDP.', 'error');
         }

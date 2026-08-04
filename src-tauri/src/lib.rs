@@ -52,6 +52,7 @@ pub struct AppConfig {
     pub active_profile_name: String,
     pub custom_tdp: u32,
     pub custom_temp_limit: u32,
+    pub custom_skin_temp_limit: u32,
     pub fan_level: u32,
     pub fan_enabled: bool,
     pub smart_fan_config: SmartFanConfig,
@@ -69,10 +70,74 @@ impl Default for AppConfig {
             active_profile_name: "laptop".to_string(),
             custom_tdp: 35,
             custom_temp_limit: 80,
+            custom_skin_temp_limit: 56,
             fan_level: 30,
             fan_enabled: false,
             smart_fan_config: SmartFanConfig::default(),
             widget: WidgetConfig::default(),
+        }
+    }
+}
+
+fn get_standalone_config_path() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            let path = std::path::PathBuf::from(&appdata).join("com.dhruvil.niyantrak").join("app_config.toml");
+            if path.exists() {
+                return Some(path);
+            }
+            let legacy_path = std::path::PathBuf::from(&appdata).join("niyantrak").join("app_config.toml");
+            if legacy_path.exists() {
+                return Some(legacy_path);
+            }
+        }
+    }
+    None
+}
+
+fn load_standalone_config() -> AppConfig {
+    if let Some(path) = get_standalone_config_path() {
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            if let Ok(config) = toml::from_str::<AppConfig>(&content) {
+                return config;
+            }
+        }
+    }
+    AppConfig::default()
+}
+
+pub fn apply_boot_hardware_limits(config: &AppConfig) {
+    println!("[Fast-Init] Applying instant hardware protection on startup...");
+
+    if config.active_profile_name == "battery" ||
+       config.active_profile_name == "laptop" ||
+       config.active_profile_name == "table" ||
+       config.active_profile_name == "performance" ||
+       config.active_profile_name == "extreme" {
+        match get_profile(&config.active_profile_name) {
+            Some(p) => {
+                let res = apply_profile(p);
+                println!("[Fast-Init] Profile '{}' applied: {}", config.active_profile_name, res.trim());
+            }
+            None => {
+                let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit, Some(config.custom_skin_temp_limit));
+                println!("[Fast-Init] Fallback limits applied: Success = {}", res.success);
+            }
+        }
+    } else {
+        let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit, Some(config.custom_skin_temp_limit));
+        println!("[Fast-Init] Custom limits applied: Success = {}", res.success);
+        
+        if !config.smart_fan_config.enabled {
+            if config.fan_enabled {
+                let padded = format!("{:02}", config.fan_level);
+                let res_fan = apply_fan_mode(&format!("{}:{}", padded, padded));
+                println!("[Fast-Init] Manual Fan Level applied: {}", res_fan.trim());
+            } else {
+                apply_fan_mode("0:0");
+                println!("[Fast-Init] Fan set to Auto/HP Control");
+            }
         }
     }
 }
@@ -196,9 +261,9 @@ async fn set_cpu_mode(mode: String) -> RyzenAdjResponse {
 }
 
 #[tauri::command]
-async fn set_cpu_tdp(value: u32, temp_limit: Option<u32>) -> RyzenAdjResponse {
+async fn set_cpu_tdp(value: u32, temp_limit: Option<u32>, skin_temp_limit: Option<u32>) -> RyzenAdjResponse {
     let t_limit = temp_limit.unwrap_or(90);
-    set_custom_limits(value, t_limit)
+    set_custom_limits(value, t_limit, skin_temp_limit)
 }
 
 #[tauri::command]
@@ -220,6 +285,28 @@ async fn load_custom_presets(app: tauri::AppHandle) -> Result<String, String> {
     }
     let content = std::fs::read_to_string(&presets_path)
         .map_err(|e| format!("Failed to read preset config: {}", e))?;
+    Ok(content)
+}
+
+#[tauri::command]
+async fn save_fan_curves(app: tauri::AppHandle, curves: String) -> Result<String, String> {
+    let app_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&app_dir).map_err(|e| format!("Failed to create AppData folder: {}", e))?;
+    let curves_path = app_dir.join("fan_curves.json");
+    std::fs::write(&curves_path, curves)
+        .map_err(|e| format!("Failed to write fan curves: {}", e))?;
+    Ok("Fan curves saved successfully.".to_string())
+}
+
+#[tauri::command]
+async fn load_fan_curves(app: tauri::AppHandle) -> Result<String, String> {
+    let app_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let curves_path = app_dir.join("fan_curves.json");
+    if !curves_path.exists() {
+        return Ok("{}".to_string());
+    }
+    let content = std::fs::read_to_string(&curves_path)
+        .map_err(|e| format!("Failed to read fan curves: {}", e))?;
     Ok(content)
 }
 
@@ -364,7 +451,7 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
         cmd.args(&[
             "/create",
             "/tn", "NiyanTraK_Autostart",
-            "/tr", &format!("\"{}\" --autostart", exe_str),
+            "/tr", &format!("\"{}\" --autostart --fast-init", exe_str),
             "/sc", "onlogon",
             "/rl", "highest",
             "/f"
@@ -420,6 +507,18 @@ fn get_system_info() -> SystemInfo {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let args: Vec<String> = std::env::args().collect();
+    let is_fast_init = args.contains(&"--fast-init".to_string()) || args.contains(&"--autostart".to_string());
+    
+    // FAST-INIT: Immediately enforce hardware safety limits in < 50ms before building Tauri / Webview2
+    let boot_config = load_standalone_config();
+    apply_boot_hardware_limits(&boot_config);
+
+    if is_fast_init && args.contains(&"--exit-after-init".to_string()) {
+        println!("[Fast-Init] Hardware limits applied successfully. Exiting.");
+        return;
+    }
+
     match tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
@@ -444,7 +543,9 @@ pub fn run() {
             set_export_on_shutdown,
             get_app_config,
             save_app_config,
-            get_system_info
+            get_system_info,
+            save_fan_curves,
+            load_fan_curves
         ])
         .setup(|app| {
             // Load and reapply settings immediately on boot
@@ -472,13 +573,13 @@ pub fn run() {
                         println!("[Boot Config] Profile '{}' applied: {}", config.active_profile_name, res.trim());
                     }
                     None => {
-                        let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit);
+                        let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit, Some(config.custom_skin_temp_limit));
                         println!("[Boot Config] Fallback limits applied: Success = {}", res.success);
                     }
                 }
             } else {
                 // For custom presets or manual custom adjustments, apply the saved raw values
-                let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit);
+                let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit, Some(config.custom_skin_temp_limit));
                 println!("[Boot Config] Custom/Preset limits applied: Success = {}", res.success);
                 
                 // If smart fan is enabled, it will run automatically. Otherwise apply manual fan level if enabled.

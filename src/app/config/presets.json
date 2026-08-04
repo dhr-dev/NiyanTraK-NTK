@@ -6,7 +6,8 @@
     "fanLevel": 10,
     "fanLabel": "Silent",
     "label": "Battery Saver",
-    "tempLimit": 70
+    "tempLimit": 70,
+    "skinTempLimit": 48
   },
   {
     "name": "laptop",
@@ -15,7 +16,8 @@
     "fanLevel": 29,
     "fanLabel": "Quiet",
     "label": "Bed Mode",
-    "tempLimit": 70
+    "tempLimit": 70,
+    "skinTempLimit": 46
   },
   {
     "name": "table",
@@ -24,7 +26,8 @@
     "fanLevel": 30,
     "fanLabel": "Med",
     "label": "Table Mode",
-    "tempLimit": 80
+    "tempLimit": 80,
+    "skinTempLimit": 50
   },
   {
     "name": "performance",
@@ -33,7 +36,8 @@
     "fanLevel": 34,
     "fanLabel": "High",
     "label": "Performance",
-    "tempLimit": 90
+    "tempLimit": 90,
+    "skinTempLimit": 53
   },
   {
     "name": "extreme",
@@ -42,6 +46,7 @@
     "fanLevel": 39,
     "fanLabel": "Max",
     "label": "Extreme",
-    "tempLimit": 90
+    "tempLimit": 90,
+    "skinTempLimit": 60
   }
 ]

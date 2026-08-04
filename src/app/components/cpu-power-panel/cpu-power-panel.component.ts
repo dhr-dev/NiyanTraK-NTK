@@ -8,9 +8,7 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
   standalone: true,
   imports: [CommonModule, FormsModule, SkeletonLoaderComponent],
   template: `
-    <app-skeleton-loader *ngIf="loading" type="cpu-power" style="display: block; height: 100%;"></app-skeleton-loader>
-
-    <div *ngIf="!loading" class="card" [class.container-busy]="busy">
+    <div class="card" [class.container-busy]="busy" [class.skeleton-active]="loading">
       <div class="card-header" style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 4px;">
         <h2 class="section-title" style="margin: 0;">CPU Power & Limits</h2>
         <button class="apply-btn-inline" (click)="apply.emit()" [disabled]="isIntel">Apply</button>
@@ -21,6 +19,7 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
         <span>Intel CPU detected. CPU power limit tuning via RyzenAdj is AMD-only.</span>
       </div>
 
+      <!-- TOP ROW: TDP POWER LIMIT -->
       <div class="tdp-section" [class.disabled-section]="isIntel">
         <div class="tdp-display-row">
           <div class="tdp-mode-stack">
@@ -40,22 +39,44 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
         </div>
       </div>
 
-      <div class="tdp-section" style="margin-top: 16px;" [class.disabled-section]="isIntel">
-        <div class="tdp-display-row">
-          <div class="tdp-mode-stack">
-            <span class="tdp-mode-badge">TEMP TARGET</span>
-            <span class="tdp-mode-sub">Thermal Limit</span>
+      <!-- BOTTOM ROW: DUAL COLUMN THERMAL TARGETS (Side-by-Side with 16px Gap) -->
+      <div class="thermal-grid-row" style="display: flex; gap: 16px; margin-top: 6px;">
+        <div class="tdp-section thermal-col" style="flex: 1; background: rgba(0, 0, 0, 0.16); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 8px 10px;" [class.disabled-section]="isIntel">
+          <div class="tdp-display-row">
+            <div class="tdp-mode-stack">
+              <span class="tdp-mode-badge">TEMP TARGET</span>
+              <span class="tdp-mode-sub">Thermal Limit</span>
+            </div>
+            <span class="tdp-value" style="font-size: 15px;">{{ isIntel ? '--' : tempLimit + '°C' }}</span>
           </div>
-          <span class="tdp-value">{{ isIntel ? '--' : tempLimit + '°C' }}</span>
+          <input type="range" class="range-slider" id="temp-slider"
+            min="50" max="95" step="1"
+            [disabled]="isIntel"
+            [(ngModel)]="tempLimit"
+            (ngModelChange)="onTempLimitChange($event)"
+            [ngStyle]="{'--fill-pct': tempSliderFill}"/>
+          <div class="tdp-range-labels">
+            <span>50°C</span><span>95°C</span>
+          </div>
         </div>
-        <input type="range" class="range-slider" id="temp-slider"
-          min="50" max="95" step="1"
-          [disabled]="isIntel"
-          [(ngModel)]="tempLimit"
-          (ngModelChange)="onTempLimitChange($event)"
-          [ngStyle]="{'--fill-pct': tempSliderFill}"/>
-        <div class="tdp-range-labels">
-          <span>50°C</span><span>95°C</span>
+
+        <div class="tdp-section thermal-col" style="flex: 1; background: rgba(0, 0, 0, 0.16); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 8px 10px;" [class.disabled-section]="isIntel">
+          <div class="tdp-display-row">
+            <div class="tdp-mode-stack">
+              <span class="tdp-mode-badge" style="background: rgba(16, 185, 129, 0.12); color: #10b981;">SKIN TEMP</span>
+              <span class="tdp-mode-sub">Skin Limit</span>
+            </div>
+            <span class="tdp-value" style="font-size: 15px; color: #6ea8fe; text-shadow: 0 0 12px rgba(16, 185, 129, 0.25);">{{ isIntel ? '--' : skinTempLimit + '°C' }}</span>
+          </div>
+          <input type="range" class="range-slider" id="skin-temp-slider"
+            min="35" max="65" step="1"
+            [disabled]="isIntel"
+            [(ngModel)]="skinTempLimit"
+            (ngModelChange)="onSkinTempLimitChange($event)"
+            [ngStyle]="{'--fill-pct': skinTempSliderFill}"/>
+          <div class="tdp-range-labels">
+            <span>35°C</span><span>65°C</span>
+          </div>
         </div>
       </div>
     </div>
@@ -71,16 +92,44 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       -webkit-backdrop-filter: blur(28px) brightness(1.08) saturate(160%);
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 14px;
-      padding: 16px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       height: 100%;
+      min-height: 240px;
+      box-sizing: border-box;
       box-shadow:
         0 8px 32px 0 rgba(0, 0, 0, 0.5),
         inset 0 1px 0 rgba(255, 255, 255, 0.12),
         inset 0 -1px 0 rgba(0, 0, 0, 0.2);
       overflow: hidden;
+    }
+
+    /* ─── SHIMMER FROM STRUCTURE SKELETON RULES ─── */
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .skeleton-active .section-title,
+    .skeleton-active .apply-btn-inline,
+    .skeleton-active .tdp-mode-badge,
+    .skeleton-active .tdp-mode-sub,
+    .skeleton-active .tdp-value,
+    .skeleton-active .tdp-range-labels span {
+      color: transparent !important;
+      background: linear-gradient(90deg, rgba(35, 35, 42, 0.6) 25%, rgba(70, 70, 85, 0.7) 50%, rgba(35, 35, 42, 0.6) 75%) !important;
+      background-size: 200% 100% !important;
+      animation: shimmer 1.4s infinite linear !important;
+      border-radius: 4px !important;
+      border-color: transparent !important;
+      box-shadow: none !important;
+      user-select: none !important;
+      pointer-events: none !important;
+    }
+    .skeleton-active .range-slider {
+      opacity: 0.35 !important;
+      pointer-events: none !important;
     }
     /* Specular glass-surface sheen via ::before */
     .card::before {
@@ -194,13 +243,13 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       pointer-events: none;
     }
 
-    .tdp-section { display: flex; flex-direction: column; gap: 8px; }
+    .tdp-section { display: flex; flex-direction: column; gap: 4px; }
     .tdp-display-row { display: flex; align-items: center; justify-content: space-between; }
     .tdp-mode-stack { display: flex; flex-direction: column; gap: 1px; }
     .tdp-mode-badge { font-size: 10px; font-weight: 700; color: #3b82f6; background: rgba(59, 130, 246, 0.1); padding: 2px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.08em; display: inline-block; width: fit-content; }
-    .tdp-mode-sub { font-size: 12px; color: #aaa; font-style: italic; }
-    .tdp-value { font-size: 26px; font-weight: 600; color: #fff; line-height: 1; text-shadow: 0 0 12px rgba(59, 130, 246, 0.25); }
-    .tdp-range-labels { display: flex; justify-content: space-between; font-size: 12px; color: #bbb; }
+    .tdp-mode-sub { font-size: 11px; color: #aaa; font-style: italic; }
+    .tdp-value { font-size: 20px; font-weight: 600; color: #fff; line-height: 1; text-shadow: 0 0 12px rgba(59, 130, 246, 0.25); }
+    .tdp-range-labels { display: flex; justify-content: space-between; font-size: 11px; color: #bbb; }
     .container-busy {
       pointer-events: none !important;
       opacity: 0.65 !important;
@@ -221,8 +270,10 @@ export class CPUPowerPanelComponent {
   @Input() mode: string = 'bed';
   @Input() tdp: number = 35;
   @Input() tempLimit: number = 90;
+  @Input() skinTempLimit: number = 56;
   @Output() tdpChange = new EventEmitter<number>();
   @Output() tempLimitChange = new EventEmitter<number>();
+  @Output() skinTempLimitChange = new EventEmitter<number>();
   @Output() apply = new EventEmitter<void>();
 
   get tdpSliderFill(): string {
@@ -233,11 +284,19 @@ export class CPUPowerPanelComponent {
     return `${((this.tempLimit - 50) / 45) * 100}%`;
   }
 
+  get skinTempSliderFill(): string {
+    return `${((this.skinTempLimit - 35) / 30) * 100}%`;
+  }
+
   onTdpChange(val: number) {
     this.tdpChange.emit(val);
   }
 
   onTempLimitChange(val: number) {
     this.tempLimitChange.emit(val);
+  }
+
+  onSkinTempLimitChange(val: number) {
+    this.skinTempLimitChange.emit(val);
   }
 }

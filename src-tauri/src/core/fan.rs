@@ -57,7 +57,10 @@ pub struct FanCurvePoint {
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 pub struct SmartFanConfig {
     pub enabled: bool,
-    pub points: Vec<FanCurvePoint>,
+    pub points: Vec<FanCurvePoint>,           // core temp curve points (up to 10)
+    pub skin_points: Vec<FanCurvePoint>,      // APU skin temp curve points (up to 10)
+    pub use_core_curve: bool,                  // enable core temp as fan input
+    pub use_skin_curve: bool,                  // enable skin temp as fan input
     // Removed hysteresis_temp per user request as lower markings act as shift down
     // pub hysteresis_temp: f64,
     pub instant_spool_temp: f64,
@@ -73,12 +76,21 @@ impl Default for SmartFanConfig {
             points: vec![
                 FanCurvePoint { temp: 40.0, level: 9 },  // 1200 RPM
                 FanCurvePoint { temp: 50.0, level: 14 }, // 2000 RPM
-                FanCurvePoint { temp: 65.0, level: 19 }, // 2500 RPM (changed 60.0 to 65.0, removed 70.0 point per user request)
-                FanCurvePoint { temp: 75.0, level: 26 }, // 3800 RPM
+                FanCurvePoint { temp: 60.0, level: 19 }, // 2500 RPM
+                FanCurvePoint { temp: 70.0, level: 24 }, // 3600 RPM
                 FanCurvePoint { temp: 80.0, level: 29 }, // 4200 RPM
-                FanCurvePoint { temp: 85.0, level: 32 }, // 5000 RPM
                 FanCurvePoint { temp: 90.0, level: 39 }, // 5700 RPM
             ],
+            skin_points: vec![
+                FanCurvePoint { temp: 35.0, level: 8 },  // 800 RPM
+                FanCurvePoint { temp: 40.0, level: 14 }, // 2000 RPM
+                FanCurvePoint { temp: 44.0, level: 20 }, // 3200 RPM
+                FanCurvePoint { temp: 48.0, level: 27 }, // 3900 RPM
+                FanCurvePoint { temp: 50.0, level: 33 }, // 5100 RPM
+                FanCurvePoint { temp: 52.0, level: 39 }, // 5700 RPM Peak
+            ],
+            use_core_curve: true,
+            use_skin_curve: false,
             // hysteresis_temp: 3.0,
             instant_spool_temp: 85.0,
             average_poll_size: 3,
@@ -137,8 +149,15 @@ pub fn process_smart_fan(temp: f64, skin_temp: f64, state: &mut SmartFanState) -
         return (0, 0.0, false, false);
     }
 
-    // Ignore invalid/glitched temperature readings (e.g. <= 20°C or > 120°C)
-    if temp <= 20.0 || temp > 120.0 {
+    let use_core = state.config.use_core_curve;
+    let use_skin = state.config.use_skin_curve;
+
+    // If neither curve is enabled, fall through to safety overrides only
+    // (treat as if core curve is the fallback to avoid silent no-op)
+    let effective_core = use_core || (!use_core && !use_skin);
+
+    // Ignore invalid/glitched core temperature readings (e.g. <= 20°C or > 120°C)
+    if effective_core && (temp <= 20.0 || temp > 120.0) {
         let last_valid_decision = if state.temp_history.is_empty() {
             temp
         } else {
@@ -147,39 +166,41 @@ pub fn process_smart_fan(temp: f64, skin_temp: f64, state: &mut SmartFanState) -
         return (state.last_applied_level, last_valid_decision, false, false);
     }
 
-    // Add temp to rolling queue
-    state.temp_history.push(temp);
-    
-    // Maintain rolling average size based on user configuration
-    let poll_size = state.config.average_poll_size.max(1) as usize;
-    while state.temp_history.len() > poll_size {
-        state.temp_history.remove(0);
-    }
-
-    // Calculate rolling average
-    let rolling_avg_temp = if state.temp_history.is_empty() {
-        temp
-    } else {
-        let sum: f64 = state.temp_history.iter().sum();
-        sum / state.temp_history.len() as f64
-    };
-
     let min_lvl = if state.config.advanced { 0 } else { 8 };
-    
-    // Interpolate raw level for instant spool-up check
-    let raw_target_level = interpolate_fan_level(temp, &state.config.points).clamp(min_lvl, 39);
 
-    // Spool up instantly only if raw temp > threshold AND it calls for a higher speed
-    let is_instant = temp > state.config.instant_spool_temp && raw_target_level > state.last_applied_level;
-
-    let decision_temp = if is_instant {
-        temp
+    // ── CORE TEMP CURVE (with rolling average + instant spool) ──
+    let (core_level, decision_temp, is_instant) = if effective_core {
+        // Add temp to rolling queue
+        state.temp_history.push(temp);
+        let poll_size = state.config.average_poll_size.max(1) as usize;
+        while state.temp_history.len() > poll_size {
+            state.temp_history.remove(0);
+        }
+        let rolling_avg_temp = if state.temp_history.is_empty() {
+            temp
+        } else {
+            let sum: f64 = state.temp_history.iter().sum();
+            sum / state.temp_history.len() as f64
+        };
+        // Instant spool check
+        let raw_level = interpolate_fan_level(temp, &state.config.points).clamp(min_lvl, 39);
+        let instant = temp > state.config.instant_spool_temp && raw_level > state.last_applied_level;
+        let decision = if instant { temp } else { rolling_avg_temp };
+        let lvl = interpolate_fan_level(decision, &state.config.points).clamp(min_lvl, 39);
+        (lvl, decision, instant)
     } else {
-        rolling_avg_temp
+        (min_lvl, temp, false)
     };
 
-    let target_level = interpolate_fan_level(decision_temp, &state.config.points);
-    let mut target_level = target_level.clamp(min_lvl, 39);
+    // ── SKIN TEMP CURVE (direct, no rolling average — skin temp is already slow) ──
+    let skin_curve_level = if use_skin && skin_temp > 20.0 && skin_temp <= 80.0 {
+        interpolate_fan_level(skin_temp, &state.config.skin_points).clamp(min_lvl, 39)
+    } else {
+        min_lvl
+    };
+
+    // OR condition: higher demand wins
+    let mut target_level = core_level.max(skin_curve_level);
 
     // Safety overrides: force higher fan levels if temperatures get dangerously high
     if temp >= 95.0 || skin_temp >= 56.0 {

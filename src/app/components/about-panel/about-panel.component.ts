@@ -1,6 +1,7 @@
 import { Component, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { APP_VERSION } from '../../config/version.config';
 
 @Component({
   selector: 'app-about-panel',
@@ -12,7 +13,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
       <div class="about-hero-section">
         <div class="app-title-section">
           <h2 class="about-title">About NiyanTraK</h2>
-          <span class="app-version">v4.0.0-beta.1</span>
+          <span class="app-version">v{{ version }}</span>
         </div>
         <p class="about-subtitle">Premium Hardware Control Suite for HP Laptops</p>
         <p class="hero-desc">
@@ -339,6 +340,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
   `]
 })
 export class AboutPanelComponent {
+  version = APP_VERSION;
   @Output() showToast = new EventEmitter<{ message: string; type: 'success' | 'error' | 'info' }>();
 
   async openLink(url: string) {

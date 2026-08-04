@@ -9,9 +9,7 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
   standalone: true,
   imports: [CommonModule, FormsModule, SkeletonLoaderComponent],
   template: `
-    <app-skeleton-loader *ngIf="loading" type="fan-control" style="display: block; height: 100%;"></app-skeleton-loader>
-
-    <section *ngIf="!loading" class="card fan-card" [class.container-busy]="busy">
+    <section class="card fan-card" [class.container-busy]="busy" [class.skeleton-active]="loading">
       <div class="card-header">
         <h2 class="section-title">Fan Control</h2>
         <div class="mode-segments" [class.segments-disabled]="!isHp || busy">
@@ -107,16 +105,46 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       -webkit-backdrop-filter: blur(28px) brightness(1.08) saturate(160%);
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 14px;
-      padding: 16px;
+      padding: 12px 14px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       height: 100%;
+      min-height: 240px;
+      box-sizing: border-box;
       box-shadow:
         0 8px 32px 0 rgba(0, 0, 0, 0.5),
         inset 0 1px 0 rgba(255, 255, 255, 0.12),
         inset 0 -1px 0 rgba(0, 0, 0, 0.2);
       overflow: hidden;
+    }
+
+    /* ─── SHIMMER FROM STRUCTURE SKELETON RULES ─── */
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    .skeleton-active .section-title,
+    .skeleton-active .segment-btn,
+    .skeleton-active .readout-big,
+    .skeleton-active .readout-sub,
+    .skeleton-active .config-gear-btn,
+    .skeleton-active .adv-text,
+    .skeleton-active .apply-btn,
+    .skeleton-active .active-badge {
+      color: transparent !important;
+      background: linear-gradient(90deg, rgba(35, 35, 42, 0.6) 25%, rgba(70, 70, 85, 0.7) 50%, rgba(35, 35, 42, 0.6) 75%) !important;
+      background-size: 200% 100% !important;
+      animation: shimmer 1.4s infinite linear !important;
+      border-radius: 4px !important;
+      border-color: transparent !important;
+      box-shadow: none !important;
+      user-select: none !important;
+      pointer-events: none !important;
+    }
+    .skeleton-active .range-slider {
+      opacity: 0.35 !important;
+      pointer-events: none !important;
     }
     .card::before {
       content: '';

@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { APP_VERSION } from '../../config/version.config';
 
 @Component({
   selector: 'app-footer-strip',
@@ -40,5 +41,5 @@ import { CommonModule } from '@angular/common';
   `]
 })
 export class FooterStripComponent {
-  version = '4.0.0-beta.1';
+  version = APP_VERSION;
 }

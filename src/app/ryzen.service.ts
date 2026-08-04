@@ -9,6 +9,9 @@ export interface FanCurvePoint {
 export interface SmartFanConfig {
   enabled: boolean;
   points: FanCurvePoint[];
+  skin_points: FanCurvePoint[];
+  use_core_curve: boolean;
+  use_skin_curve: boolean;
   instant_spool_temp: number;
   average_poll_size: number;
   cooldown_secs: number;
@@ -63,9 +66,9 @@ export class RyzenService {
     }
   }
 
-  async setTdp(value: number, tempLimit?: number): Promise<RyzenAdjResponse> {
+  async setTdp(value: number, tempLimit?: number, skinTempLimit?: number): Promise<RyzenAdjResponse> {
     try {
-      const res = await invoke<RyzenAdjResponse>('set_cpu_tdp', { value, tempLimit });
+      const res = await invoke<RyzenAdjResponse>('set_cpu_tdp', { value, tempLimit, skinTempLimit });
       console.log('[RyzenService] setTdp response:', res);
       return res;
     } catch (err) {
@@ -154,6 +157,24 @@ export class RyzenService {
       return await invoke<SmartFanConfig>('get_smart_fan_config');
     } catch (err) {
       console.error('[RyzenService] Failed to get Smart Fan Config:', err);
+      throw err;
+    }
+  }
+
+  async saveFanCurves(curves: string): Promise<string> {
+    try {
+      return await invoke<string>('save_fan_curves', { curves });
+    } catch (err) {
+      console.error('[RyzenService] Failed to save fan curves:', err);
+      throw err;
+    }
+  }
+
+  async loadFanCurves(): Promise<string> {
+    try {
+      return await invoke<string>('load_fan_curves');
+    } catch (err) {
+      console.error('[RyzenService] Failed to load fan curves:', err);
       throw err;
     }
   }
