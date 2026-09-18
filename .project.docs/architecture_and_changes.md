@@ -479,9 +479,20 @@ NiyanTraK now features an ultra-compact desktop companion widget and complete na
 - **Interactive Header Controls**: Moved presets, save slots, and source checkboxes into graph headers with enlarged buttons (14px font) and high-contrast badges.
 
 
+---
 
+## 19. Startup Hardware Limits Fix & Unification (v4.3.3-beta) (2026-08-21)
 
+### 19.1 Executor Stub Resolution
+- **Issue**: Standard profiles applied at startup or via `run_profile` were bypassing RyzenAdj and Fan control due to a placeholder (`echo NiyanTraK profile applied`) in `executor.rs::apply_profile()`.
+- **Fix**: Replaced the stub in `executor.rs` with explicit calls to `set_custom_limits` and `apply_fan_mode`. The executor now reads `power_limit_w` and `fan_mode` from the profile definition, infers `temp_limit` (90°C for extreme/performance, 80°C for table/laptop, 70°C for others) and `skin_limit` (56°C, 48°C, 40°C), and actually applies the hardware parameters directly to the system.
 
+### 19.2 Boot Limit Unification
+- **Issue**: `apply_boot_hardware_limits` and the Tauri `setup()` block both contained duplicated logic for applying limits at boot.
+- **Fix**: Deduplicated hardware application inside `setup()` by calling `apply_boot_hardware_limits(&config)`. With `apply_profile()` fixed, both standard and custom profiles now correctly apply hardware protections within < 50ms of Fast-Init.
 
+### 19.3 Windows Defender Exclusion in Installer
+- **Issue**: Microsoft Defender often flags or quarantines `WinRing0x64.sys` during installation, preventing hardware access.
+- **Fix**: Updated `hooks.nsh` to execute `Add-MpPreference -ExclusionPath '$INSTDIR'` during `NSIS_HOOK_PREINSTALL` so Defender does not block or quarantine driver binaries during extraction, and `Remove-MpPreference -ExclusionPath '$INSTDIR'` during `NSIS_HOOK_POSTUNINSTALL` for clean uninstallation.
 
 

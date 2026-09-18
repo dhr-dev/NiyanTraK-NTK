@@ -1,0 +1,41 @@
+﻿# Dependencies
+node_modules/
+
+# Build / cache outputs
+dist/
+.angular/
+src-tauri/target/
+src-tauri/gen/
+
+# Lockfiles (large, low signal for indexing)
+package-lock.json
+src-tauri/Cargo.lock
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
+# Local logs / dump files
+stdout.txt
+stderr.txt
+*.log
+
+# Binary / media assets
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.ico
+*.icns
+*.exe
+*.dll
+*.sys
+*.bin
+
+# Tauri / platform generated icons
+src-tauri/icons/
+
+# Git internals
+.git/

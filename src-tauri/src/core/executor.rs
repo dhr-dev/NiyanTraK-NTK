@@ -1,8 +1,4 @@
-use std::process::Command;
 use crate::core::profiles::Profile;
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 
 pub fn apply_profile(profile: Profile) -> String {
 
@@ -19,14 +15,43 @@ pub fn apply_profile(profile: Profile) -> String {
     // SAFE EXECUTION LAYER (BASE)
     // ----------------------------
 
-    // Example placeholder command execution layer
-    let mut cmd = Command::new("cmd");
-    cmd.args(["/C", "echo NiyanTraK profile applied"]);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
-    let _ = cmd.output();
+    let temp_limit = match profile.name {
+        "extreme" | "performance" => 90,
+        "table" | "laptop" => 80,
+        _ => 70,
+    };
 
-    log.push_str("System layer executed (placeholder)\n");
+    let skin_limit = match profile.name {
+        "extreme" | "performance" => 56,
+        "table" | "laptop" => 48,
+        _ => 40,
+    };
+
+    let res = crate::core::ryzen_adj::set_custom_limits(profile.power_limit_w, temp_limit, Some(skin_limit));
+    log.push_str(&format!("System layer executed (CPU): Success={}\n", res.success));
+
+    // Handle Fan
+    let parsed_level = match profile.fan_mode {
+        "silent" => 19,
+        "balanced" | "medium" => 30,
+        "high" | "turbo" => 34,
+        "max" => 39,
+        "auto" => 0,
+        custom if custom.contains(':') => {
+            custom.split(':').next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0)
+        }
+        _ => 0,
+    };
+
+    let fan_cmd = if parsed_level == 0 {
+        "0:0".to_string()
+    } else {
+        let padded = format!("{:02}", parsed_level);
+        format!("{}:{}", padded, padded)
+    };
+
+    let fan_res = crate::core::fan::apply_fan_mode(&fan_cmd);
+    log.push_str(&format!("System layer executed (Fan): {}\n", fan_res.trim()));
 
     log
 }

@@ -440,11 +440,18 @@ fn export_debug_logs(app: tauri::AppHandle, is_scheduled: bool, timestamp: Strin
 }
 
 #[tauri::command]
-fn set_autostart(enabled: bool) -> Result<(), String> {
+async fn set_autostart(enabled: bool) -> Result<(), String> {
     let exe_path = std::env::current_exe()
         .map_err(|e| format!("Failed to get current executable path: {}", e))?;
     let exe_str = exe_path.to_str()
         .ok_or_else(|| "Invalid path encoding".to_string())?;
+
+    // Clean up legacy registry key that might still show in Task Manager
+    let mut reg_cmd = std::process::Command::new("reg");
+    reg_cmd.args(&["delete", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "NiyanTraK", "/f"]);
+    #[cfg(windows)]
+    reg_cmd.creation_flags(0x08000000);
+    let _ = reg_cmd.status();
 
     if enabled {
         let mut cmd = std::process::Command::new("schtasks");
@@ -481,7 +488,7 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn get_autostart() -> Result<bool, String> {
+async fn get_autostart() -> Result<bool, String> {
     let mut cmd = std::process::Command::new("schtasks");
     cmd.args(&[
         "/query",
@@ -559,41 +566,21 @@ pub fn run() {
                 smart_fan.config = config.smart_fan_config.clone();
             }
 
+            // Self-heal / verify Windows Scheduled Task for Autostart
+            if config.start_on_startup {
+                tauri::async_runtime::spawn(async move {
+                    if let Ok(is_registered) = get_autostart().await {
+                        if !is_registered {
+                            println!("[Autostart Sync] Re-registering missing Task Scheduler autostart entry...");
+                            let _ = set_autostart(true).await;
+                        }
+                    }
+                });
+            }
+
             // 2. Reapply hardware settings (TDP / Temp limits / Fan speed)
             println!("[Boot Config] Reapplying stored profile settings...");
-            if config.active_profile_name == "battery" ||
-               config.active_profile_name == "laptop" ||
-               config.active_profile_name == "table" ||
-               config.active_profile_name == "performance" ||
-               config.active_profile_name == "extreme" {
-                // Apply standard profile limit
-                match get_profile(&config.active_profile_name) {
-                    Some(p) => {
-                        let res = apply_profile(p);
-                        println!("[Boot Config] Profile '{}' applied: {}", config.active_profile_name, res.trim());
-                    }
-                    None => {
-                        let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit, Some(config.custom_skin_temp_limit));
-                        println!("[Boot Config] Fallback limits applied: Success = {}", res.success);
-                    }
-                }
-            } else {
-                // For custom presets or manual custom adjustments, apply the saved raw values
-                let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit, Some(config.custom_skin_temp_limit));
-                println!("[Boot Config] Custom/Preset limits applied: Success = {}", res.success);
-                
-                // If smart fan is enabled, it will run automatically. Otherwise apply manual fan level if enabled.
-                if !config.smart_fan_config.enabled {
-                    if config.fan_enabled {
-                        let padded = format!("{:02}", config.fan_level);
-                        let res_fan = apply_fan_mode(&format!("{}:{}", padded, padded));
-                        println!("[Boot Config] Manual Fan Level applied: {}", res_fan.trim());
-                    } else {
-                        apply_fan_mode("0:0");
-                        println!("[Boot Config] Fan set to Auto/HP Control");
-                    }
-                }
-            }
+            apply_boot_hardware_limits(&config);
             // Check command line arguments
             let args: Vec<String> = std::env::args().collect();
             let launch_as_widget = args.contains(&"--widget".to_string());

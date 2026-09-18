@@ -1,0 +1,22 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "K:/Per_Projects/websites/ntk_website"
+		}
+	],
+	"settings": {
+		"window.zoomLevel": 0.4,
+		"workbench.sideBar.location": "left",
+		"workbench.tree.indent": 16,
+		"workbench.iconTheme": "vs-seti",
+		"workbench.list.defaultFindMatchType": "fuzzy",
+		"workbench.list.smoothScrolling": true,
+		"chat.fontSize": 14,
+		"terminal.integrated.fontFamily": "JetBrains Mono, monospace",
+		"terminal.integrated.fontSize": 14,
+		"terminal.integrated.lineHeight": 1.2
+	}
+}

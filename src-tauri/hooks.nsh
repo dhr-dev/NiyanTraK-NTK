@@ -28,6 +28,9 @@
         ${EndIf}
     ${EndIf}
 
+    # Add install location to Windows Defender exclusion list to prevent WinRing0x64.sys quarantine
+    ExecWait 'powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Add-MpPreference -ExclusionPath ''$INSTDIR'' -ErrorAction SilentlyContinue"'
+
 done:
     Pop $2
     Pop $1
@@ -41,4 +44,6 @@ done:
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+    # Remove Windows Defender exclusion on uninstall
+    ExecWait 'powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Remove-MpPreference -ExclusionPath ''$INSTDIR'' -ErrorAction SilentlyContinue"'
 !macroend
