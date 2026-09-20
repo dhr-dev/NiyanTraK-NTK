@@ -380,17 +380,22 @@ pub fn get_dgpu_brand() -> &'static str {
     BRAND.get_or_init(|| {
         #[cfg(windows)]
         {
-            // Try fast registry lookups across display adapter class keys
-            for idx in ["0000", "0001", "0002"] {
+            let mut saw_amd = false;
+            // Scan every adapter slot; prefer NVIDIA dGPU over AMD iGPU (Victus hybrid order).
+            for idx in ["0000", "0001", "0002", "0003", "0004"] {
                 let key = format!("HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{}", idx);
                 if let Some(desc) = crate::core::system_info::get_registry_value(&key, "DriverDesc") {
                     let upper = desc.to_uppercase();
                     if upper.contains("NVIDIA") || upper.contains("GEFORCE") || upper.contains("RTX") || upper.contains("GTX") {
                         return "NVIDIA".to_string();
-                    } else if upper.contains("RADEON") || upper.contains("AMD") {
-                        return "AMD".to_string();
+                    }
+                    if upper.contains("RADEON") || upper.contains("AMD") {
+                        saw_amd = true;
                     }
                 }
+            }
+            if saw_amd {
+                return "AMD".to_string();
             }
 
             // Fallback: powershell query if registry scan yielded no brand match
@@ -403,11 +408,7 @@ pub fn get_dgpu_brand() -> &'static str {
                 if names.contains("NVIDIA") || names.contains("GEFORCE") || names.contains("RTX") || names.contains("GTX") {
                     return "NVIDIA".to_string();
                 } else if names.contains("RADEON") || names.contains("AMD") {
-                    if names.contains("NVIDIA") {
-                        return "NVIDIA".to_string();
-                    } else {
-                        return "AMD".to_string();
-                    }
+                    return "AMD".to_string();
                 }
             }
         }

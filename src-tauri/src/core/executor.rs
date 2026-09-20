@@ -1,5 +1,6 @@
 use crate::core::profiles::Profile;
 
+#[allow(dead_code)]
 pub fn apply_profile(profile: Profile) -> String {
 
     let mut log = String::new();

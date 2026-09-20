@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { FanCurveService, SavedCurveSlot } from '../../fan-curve.service';
 import { RyzenService, FanCurvePoint } from '../../ryzen.service';
+import { invoke } from '@tauri-apps/api/core';
+import DEFAULT_PROFILES from '../../config/presets.json';
 
 @Component({
   selector: 'app-fan-curve-panel',
@@ -16,6 +18,7 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
         <div class="header-left">
           <h2 class="section-title">Smart Auto Fan Curve</h2>
           <span class="source-or-badge" *ngIf="config.use_core_curve && config.use_skin_curve">DUAL AUTO (MAX DECIDER)</span>
+          <span class="source-or-badge gpu-badge" *ngIf="config.use_gpu_temp">GPU COUPLED</span>
         </div>
         <div class="header-actions">
           <!-- Advanced Checkbox with Danger Sign -->
@@ -43,6 +46,10 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
                 <input type="checkbox" [(ngModel)]="config.use_core_curve" (change)="onSourceChange()" class="native-checkbox" />
                 <span class="graph-col-title">CORE TEMP CURVE</span>
               </label>
+              <label class="source-label source-label--gpu" [class.source-label--active]="config.use_gpu_temp">
+                <input type="checkbox" [(ngModel)]="config.use_gpu_temp" (change)="onSourceChange()" class="native-checkbox" />
+                <span class="source-text">Couple GPU</span>
+              </label>
               <span class="axis-range">30°C – 100°C</span>
             </div>
             <!-- Saved Core Curves Slots in Graph Header Right -->
@@ -66,6 +73,16 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
                 </div>
               </div>
             </div>
+          </div>
+
+          <div class="curve-bind-row">
+            <span class="saved-lbl">Bind core graph to profile</span>
+            <select class="bind-select" [ngModel]="coreBoundProfile" (ngModelChange)="bindCoreToProfile($event)" [disabled]="!activeCoreSlotName">
+              <option value="">None</option>
+              <option *ngFor="let p of profileOptions" [value]="p.name">{{ p.label }}</option>
+            </select>
+            <span class="bind-hint" *ngIf="!activeCoreSlotName">Save or load a named graph first</span>
+            <span class="bind-hint bind-hint--ok" *ngIf="activeCoreSlotName">{{ activeCoreSlotName }}</span>
           </div>
 
           <div class="graph-container">
@@ -194,6 +211,16 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
                 </div>
               </div>
             </div>
+          </div>
+
+          <div class="curve-bind-row">
+            <span class="saved-lbl">Bind skin graph to profile</span>
+            <select class="bind-select bind-select--skin" [ngModel]="skinBoundProfile" (ngModelChange)="bindSkinToProfile($event)" [disabled]="!activeSkinSlotName">
+              <option value="">None</option>
+              <option *ngFor="let p of profileOptions" [value]="p.name">{{ p.label }}</option>
+            </select>
+            <span class="bind-hint" *ngIf="!activeSkinSlotName">Save or load a named graph first</span>
+            <span class="bind-hint bind-hint--ok" *ngIf="activeSkinSlotName">{{ activeSkinSlotName }}</span>
           </div>
 
           <div class="graph-container graph-container--skin">
@@ -474,6 +501,7 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
       display: flex;
       align-items: center;
       gap: 12px;
+      flex-wrap: wrap;
     }
     .section-title { font-size: 13px; font-weight: 600; color: #fff; letter-spacing: 0.02em; }
     .header-actions { display: flex; align-items: center; gap: 8px; }
@@ -495,6 +523,7 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
       display: flex;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }
     .graph-col-title {
       font-size: 10px;
@@ -544,6 +573,10 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
       border-color: rgba(16, 185, 129, 0.45);
       background: rgba(16, 185, 129, 0.12);
     }
+    .source-label--gpu.source-label--active {
+      border-color: rgba(118, 185, 0, 0.5);
+      background: rgba(118, 185, 0, 0.12);
+    }
     .source-label--danger.source-label--active {
       border-color: rgba(239, 68, 68, 0.45);
       background: rgba(239, 68, 68, 0.12);
@@ -559,6 +592,9 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
     }
     .source-label--skin .native-checkbox {
       accent-color: #10b981;
+    }
+    .source-label--gpu .native-checkbox {
+      accent-color: #76b900;
     }
     .source-label--danger .native-checkbox {
       accent-color: #ef4444;
@@ -612,6 +648,11 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
       border-radius: 4px;
       padding: 2px 7px;
       letter-spacing: 0.04em;
+    }
+    .source-or-badge.gpu-badge {
+      color: #76b900;
+      background: rgba(118, 185, 0, 0.12);
+      border-color: rgba(118, 185, 0, 0.28);
     }
 
     .grid-text--peak {
@@ -806,6 +847,37 @@ import { RyzenService, FanCurvePoint } from '../../ryzen.service';
       text-transform: uppercase;
       letter-spacing: 0.05em;
       flex-shrink: 0;
+    }
+    .curve-bind-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 4px 8px;
+      flex-wrap: wrap;
+    }
+    .bind-select {
+      background: #1e1e1e;
+      border: 1px solid #333;
+      color: #e0e0e0;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 8px;
+      min-width: 140px;
+    }
+    .bind-select:disabled {
+      opacity: 0.45;
+    }
+    .bind-select--skin {
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .bind-hint {
+      font-size: 11px;
+      color: #777;
+    }
+    .bind-hint--ok {
+      color: #93c5fd;
+      font-weight: 600;
     }
     .saved-curves-slots {
       display: flex;
@@ -1147,6 +1219,12 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   showSkinSaveInput = false;
   newCurveNameCore = '';
   newCurveNameSkin = '';
+  activeCoreSlotName = '';
+  activeSkinSlotName = '';
+  coreBoundProfile = '';
+  skinBoundProfile = '';
+  profileOptions: { name: string; label: string }[] = [...DEFAULT_PROFILES.map((p: any) => ({ name: p.name, label: p.label }))];
+  private profileFanBindings: Record<string, { coreCurve?: string; skinCurve?: string }> = {};
 
   @Output() showToast = new EventEmitter<{ message: string; type: 'success' | 'error' | 'info' }>();
   @Output() unsavedChanges = new EventEmitter<boolean>();
@@ -1176,6 +1254,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     if (saved.advanced !== current.advanced) return true;
     if (saved.use_core_curve !== current.use_core_curve) return true;
     if (saved.use_skin_curve !== current.use_skin_curve) return true;
+    if (saved.use_gpu_temp !== current.use_gpu_temp) return true;
     if (saved.instant_spool_temp !== current.instant_spool_temp) return true;
     if (saved.average_poll_size !== current.average_poll_size) return true;
     if (saved.cooldown_secs !== current.cooldown_secs) return true;
@@ -1219,6 +1298,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     };
     this.updateLiveTemp();
     this.pollInterval = setInterval(() => this.updateLiveTemp(), 2000);
+    this.loadProfileBindOptions();
   }
 
   ngOnDestroy() {
@@ -1726,6 +1806,8 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     if (!name) return;
     try {
       await this.fanCurveService.saveCoreCurveSlot(name, this.config.points);
+      this.activeCoreSlotName = name;
+      this.refreshBoundProfileSelectors();
       this.showToast.emit({ message: `Core curve '${name}' saved!`, type: 'success' });
     } catch { this.showToast.emit({ message: 'Failed to save core curve.', type: 'error' }); }
     this.newCurveNameCore = '';
@@ -1734,6 +1816,8 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
 
   loadCoreCurve(slot: SavedCurveSlot) {
     this.config.points = slot.points.map(p => ({ ...p }));
+    this.activeCoreSlotName = slot.name;
+    this.refreshBoundProfileSelectors();
     this.onCorePointManualChange();
     this.showToast.emit({ message: `Core curve '${slot.name}' loaded!`, type: 'info' });
   }
@@ -1741,6 +1825,9 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   async deleteCoreCurve(name: string) {
     try {
       await this.fanCurveService.deleteCurveSlot('core', name);
+      await this.unbindDeletedCurve('core', name);
+      if (this.activeCoreSlotName === name) this.activeCoreSlotName = '';
+      this.refreshBoundProfileSelectors();
       this.showToast.emit({ message: `Core curve '${name}' deleted.`, type: 'info' });
     } catch { this.showToast.emit({ message: 'Failed to delete core curve.', type: 'error' }); }
   }
@@ -1750,6 +1837,8 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     if (!name) return;
     try {
       await this.fanCurveService.saveSkinCurveSlot(name, this.config.skin_points);
+      this.activeSkinSlotName = name;
+      this.refreshBoundProfileSelectors();
       this.showToast.emit({ message: `Skin curve '${name}' saved!`, type: 'success' });
     } catch { this.showToast.emit({ message: 'Failed to save skin curve.', type: 'error' }); }
     this.newCurveNameSkin = '';
@@ -1758,6 +1847,8 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
 
   loadSkinCurve(slot: SavedCurveSlot) {
     this.config.skin_points = slot.points.map(p => ({ ...p }));
+    this.activeSkinSlotName = slot.name;
+    this.refreshBoundProfileSelectors();
     this.onSkinPointManualChange();
     this.showToast.emit({ message: `Skin curve '${slot.name}' loaded!`, type: 'info' });
   }
@@ -1765,8 +1856,120 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   async deleteSkinCurve(name: string) {
     try {
       await this.fanCurveService.deleteCurveSlot('skin', name);
+      await this.unbindDeletedCurve('skin', name);
+      if (this.activeSkinSlotName === name) this.activeSkinSlotName = '';
+      this.refreshBoundProfileSelectors();
       this.showToast.emit({ message: `Skin curve '${name}' deleted.`, type: 'info' });
     } catch { this.showToast.emit({ message: 'Failed to delete skin curve.', type: 'error' }); }
+  }
+
+  async loadProfileBindOptions() {
+    const options = [...DEFAULT_PROFILES.map((p: any) => ({ name: p.name, label: p.label }))];
+    try {
+      const raw = await invoke<string>('load_custom_presets');
+      const custom = JSON.parse(raw || '[]');
+      if (Array.isArray(custom)) {
+        for (const p of custom) {
+          if (p?.name) options.push({ name: p.name, label: p.label || p.name });
+        }
+      }
+      const config = await invoke<any>('get_app_config');
+      this.profileFanBindings = config?.profileFanBindings || {};
+    } catch (e) {
+      console.error('Failed to load profile bind options', e);
+    }
+    this.profileOptions = options;
+    this.refreshBoundProfileSelectors();
+  }
+
+  refreshBoundProfileSelectors() {
+    this.coreBoundProfile = '';
+    this.skinBoundProfile = '';
+    for (const [name, binding] of Object.entries(this.profileFanBindings || {})) {
+      if (this.activeCoreSlotName && binding?.coreCurve === this.activeCoreSlotName) {
+        this.coreBoundProfile = name;
+      }
+      if (this.activeSkinSlotName && binding?.skinCurve === this.activeSkinSlotName) {
+        this.skinBoundProfile = name;
+      }
+    }
+  }
+
+  async persistBindings() {
+    const currentConfig = await invoke<any>('get_app_config');
+    await invoke('save_app_config', {
+      config: {
+        ...currentConfig,
+        profileFanBindings: this.profileFanBindings
+      }
+    });
+  }
+
+  async bindCoreToProfile(profileName: string) {
+    if (!this.activeCoreSlotName) return;
+    const previous = this.coreBoundProfile;
+    this.coreBoundProfile = profileName;
+    if (profileName) {
+      this.profileFanBindings[profileName] = {
+        ...(this.profileFanBindings[profileName] || {}),
+        coreCurve: this.activeCoreSlotName
+      };
+    } else if (previous) {
+      this.profileFanBindings[previous] = { ...this.profileFanBindings[previous], coreCurve: '' };
+    }
+    try {
+      await this.persistBindings();
+      this.showToast.emit({
+        message: profileName
+          ? `Core graph '${this.activeCoreSlotName}' bound to ${this.profileOptions.find(p => p.name === profileName)?.label || profileName}`
+          : `Core graph '${this.activeCoreSlotName}' unbound`,
+        type: 'success'
+      });
+    } catch {
+      this.showToast.emit({ message: 'Failed to save profile graph binding.', type: 'error' });
+    }
+  }
+
+  async bindSkinToProfile(profileName: string) {
+    if (!this.activeSkinSlotName) return;
+    const previous = this.skinBoundProfile;
+    this.skinBoundProfile = profileName;
+    if (profileName) {
+      this.profileFanBindings[profileName] = {
+        ...(this.profileFanBindings[profileName] || {}),
+        skinCurve: this.activeSkinSlotName
+      };
+    } else if (previous) {
+      this.profileFanBindings[previous] = { ...this.profileFanBindings[previous], skinCurve: '' };
+    }
+    try {
+      await this.persistBindings();
+      this.showToast.emit({
+        message: profileName
+          ? `Skin graph '${this.activeSkinSlotName}' bound to ${this.profileOptions.find(p => p.name === profileName)?.label || profileName}`
+          : `Skin graph '${this.activeSkinSlotName}' unbound`,
+        type: 'success'
+      });
+    } catch {
+      this.showToast.emit({ message: 'Failed to save profile graph binding.', type: 'error' });
+    }
+  }
+
+  async unbindDeletedCurve(type: 'core' | 'skin', name: string) {
+    let changed = false;
+    for (const key of Object.keys(this.profileFanBindings)) {
+      if (type === 'core' && this.profileFanBindings[key]?.coreCurve === name) {
+        this.profileFanBindings[key] = { ...this.profileFanBindings[key], coreCurve: '' };
+        changed = true;
+      }
+      if (type === 'skin' && this.profileFanBindings[key]?.skinCurve === name) {
+        this.profileFanBindings[key] = { ...this.profileFanBindings[key], skinCurve: '' };
+        changed = true;
+      }
+    }
+    if (changed) {
+      await this.persistBindings();
+    }
   }
 
   // ── Logger ──
@@ -1797,6 +2000,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       `- Smart Auto Fan: ${this.config.enabled ? 'Enabled' : 'Disabled'}`,
       `- Core Curve Active: ${this.config.use_core_curve}`,
       `- Skin Curve Active: ${this.config.use_skin_curve}`,
+      `- GPU Temp Coupled: ${this.config.use_gpu_temp}`,
       `- Instant Spool Threshold: ${this.config.instant_spool_temp}°C`,
       `- Rolling Average Size: ${this.config.average_poll_size} samples`,
       `- Cooldown Delay: ${this.config.cooldown_secs}s`,

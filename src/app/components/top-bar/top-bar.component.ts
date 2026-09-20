@@ -59,7 +59,21 @@ import { CommonModule } from '@angular/common';
         </div>
       </div>
 
-      <div class="status-pill">{{ statusText }}</div>
+      <div class="topbar-right">
+        <div class="status-pill">{{ statusText }}</div>
+        <button
+          type="button"
+          class="power-capsule"
+          [class.power-capsule--ac]="powerOnAc"
+          [class.power-capsule--dc]="!powerOnAc"
+          [title]="powerCapsuleTitle"
+          (click)="openPowerSettings()"
+        >
+          <span class="power-capsule-icon">{{ powerOnAc ? '⚡' : '🔋' }}</span>
+          <span class="power-capsule-src">{{ powerOnAc ? 'AC' : 'BAT' }}</span>
+          <span class="power-capsule-pct" *ngIf="batteryPercent <= 100">{{ batteryPercent }}%</span>
+        </button>
+      </div>
     </header>
   `,
   styles: [`
@@ -104,14 +118,55 @@ import { CommonModule } from '@angular/common';
     }
     .brand-sep { color: #333; font-size: 14px; font-weight: 300; margin: 0 -4px; }
     .brand-sub { font-size: 11px; color: #777; font-weight: 600; font-family: inherit; letter-spacing: 0.02em; }
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      z-index: 2;
+    }
     .status-pill {
       padding: 4px 12px;
-      border-radius: 8px;
+      border-radius: 9999px;
       background: #1e1e1e;
       border: 1px solid #2a2a2a;
       font-size: 11px;
       color: #888;
+      white-space: nowrap;
     }
+    .power-capsule {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      background: #1e1e1e;
+      border: 1px solid #2a2a2a;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #bbb;
+      cursor: pointer;
+      white-space: nowrap;
+      line-height: 1;
+    }
+    .power-capsule:hover {
+      filter: brightness(1.12);
+    }
+    .power-capsule--ac {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.12);
+      color: #86efac;
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.12);
+    }
+    .power-capsule--dc {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.12);
+      color: #fcd34d;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.12);
+    }
+    .power-capsule-icon { font-size: 11px; line-height: 1; }
+    .power-capsule-pct { font-weight: 600; opacity: 0.9; font-variant-numeric: tabular-nums; }
 
     /* ─── DYNAMIC ISLAND ─── */
     .dynamic-island-container {
@@ -274,9 +329,23 @@ export class TopBarComponent {
   @Input() cpuName: string = '';
   @Input() unsavedChanges: boolean = false;
   @Input() isAboutPage: boolean = false;
+  @Input() powerOnAc: boolean = true;
+  @Input() batteryPercent: number = 255;
+  @Input() powerSourceLabel: string = '';
   @Output() back = new EventEmitter<void>();
+  @Output() openSettings = new EventEmitter<void>();
+
+  get powerCapsuleTitle(): string {
+    const src = this.powerSourceLabel || (this.powerOnAc ? 'AC power' : 'On battery');
+    const bat = this.batteryPercent <= 100 ? ` · ${this.batteryPercent}%` : '';
+    return `${src}${bat} — open power settings`;
+  }
 
   goBack() {
     this.back.emit();
+  }
+
+  openPowerSettings() {
+    this.openSettings.emit();
   }
 }

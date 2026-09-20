@@ -32,7 +32,7 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
                 <button *ngIf="p.isCustom" class="delete-preset-btn" (click)="onDelete($event, p.name)" title="Delete custom preset">🗑️</button>
               </div>
             </div>
-            <div class="drawer-card-spec">{{ p.powerLimit }}W · {{ p.tempLimit }}°C<ng-container *ngIf="p.skinTempLimit"> · {{ p.skinTempLimit }}°C</ng-container> · {{ p.fanLabel }}</div>
+            <div class="drawer-card-spec">{{ p.powerLimit }}W · {{ p.tempLimit }}°C<ng-container *ngIf="p.skinTempLimit"> · {{ p.skinTempLimit }}°C</ng-container> · {{ curveSpec(p) }}</div>
           </div>
           <div class="drawer-card"
             [class.drawer-card--active]="currentProfile === 'custom'"
@@ -331,5 +331,11 @@ export class ProfilesDrawerComponent {
       this.savePreset.emit(trimmed);
       this.customPresetName = '';
     }
+  }
+
+  curveSpec(p: any): string {
+    const parts = [p.coreCurve, p.skinCurve].filter((v: string) => !!v);
+    if (parts.length) return parts.join(' + ');
+    return p.fanLabel || 'Fan';
   }
 }

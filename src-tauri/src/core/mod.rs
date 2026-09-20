@@ -7,3 +7,6 @@ pub mod logger;
 pub mod ps_session;
 pub mod system_info;
 pub mod env;
+pub mod gpu;
+pub mod power;
+pub mod profile_apply;

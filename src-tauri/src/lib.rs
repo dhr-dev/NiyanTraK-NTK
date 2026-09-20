@@ -1,18 +1,19 @@
 mod core;
 
-use core::profiles::get_profile;
-use core::executor::apply_profile;
 use crate::core::fan::{apply_fan_mode, SmartFanState, SmartFanConfig, process_smart_fan};
+use crate::core::gpu::{self, GpuCommandResponse, GpuTelemetry};
+use crate::core::profile_apply::{AppliedProfile, ProfileFanBinding};
 use core::ryzen_adj::{RyzenAdjResponse, set_performance_mode, set_balanced_mode, set_silent_mode, set_custom_limits, get_cpu_status as query_cpu_status};
 use core::stress::{start_cpu_stress, stop_cpu_stress, get_stress_status};
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[derive(Default)]
 pub struct AppState {
@@ -57,6 +58,34 @@ pub struct AppConfig {
     pub fan_enabled: bool,
     pub smart_fan_config: SmartFanConfig,
     pub widget: WidgetConfig,
+    #[serde(default)]
+    pub gpu_clock_limit_enabled: bool,
+    #[serde(default = "default_gpu_max_clock")]
+    pub gpu_max_clock_mhz: u32,
+    #[serde(default)]
+    pub gpu_tgp_mode: String,
+    #[serde(default)]
+    pub ac_dc_auto_switch: bool,
+    #[serde(default = "default_ac_profile")]
+    pub ac_profile_name: String,
+    #[serde(default = "default_battery_profile")]
+    pub battery_profile_name: String,
+    #[serde(default)]
+    pub charge_limit_enabled: bool,
+    #[serde(default)]
+    pub profile_fan_bindings: HashMap<String, ProfileFanBinding>,
+}
+
+fn default_gpu_max_clock() -> u32 {
+    1425
+}
+
+fn default_ac_profile() -> String {
+    "table".to_string()
+}
+
+fn default_battery_profile() -> String {
+    "battery".to_string()
 }
 
 impl Default for AppConfig {
@@ -75,6 +104,14 @@ impl Default for AppConfig {
             fan_enabled: false,
             smart_fan_config: SmartFanConfig::default(),
             widget: WidgetConfig::default(),
+            gpu_clock_limit_enabled: false,
+            gpu_max_clock_mhz: default_gpu_max_clock(),
+            gpu_tgp_mode: String::new(),
+            ac_dc_auto_switch: false,
+            ac_profile_name: default_ac_profile(),
+            battery_profile_name: default_battery_profile(),
+            charge_limit_enabled: false,
+            profile_fan_bindings: HashMap::new(),
         }
     }
 }
@@ -107,28 +144,53 @@ fn load_standalone_config() -> AppConfig {
     AppConfig::default()
 }
 
-pub fn apply_boot_hardware_limits(config: &AppConfig) {
+pub fn apply_boot_hardware_limits(config: &mut AppConfig) {
     println!("[Fast-Init] Applying instant hardware protection on startup...");
 
-    if config.active_profile_name == "battery" ||
-       config.active_profile_name == "laptop" ||
-       config.active_profile_name == "table" ||
-       config.active_profile_name == "performance" ||
-       config.active_profile_name == "extreme" {
-        match get_profile(&config.active_profile_name) {
-            Some(p) => {
-                let res = apply_profile(p);
-                println!("[Fast-Init] Profile '{}' applied: {}", config.active_profile_name, res.trim());
+    if config.charge_limit_enabled {
+        match core::power::set_battery_health_mode(true) {
+            Ok(status) => println!(
+                "[Fast-Init] Battery health manager: supported={}, healthMode={}",
+                status.supported, status.health_mode
+            ),
+            Err(e) => println!("[Fast-Init] Battery health manager skipped: {}", e),
+        }
+    }
+
+    let profile_name = if config.ac_dc_auto_switch {
+        if core::power::is_on_ac() {
+            config.ac_profile_name.clone()
+        } else {
+            config.battery_profile_name.clone()
+        }
+    } else {
+        config.active_profile_name.clone()
+    };
+
+    if !profile_name.is_empty() && profile_name != "custom" {
+        match core::profile_apply::resolve_profile(&profile_name, &config.profile_fan_bindings) {
+            Ok(resolved) => {
+                let applied = core::profile_apply::apply_resolved(&resolved, &mut config.smart_fan_config);
+                config.active_profile_name = applied.name.clone();
+                config.custom_tdp = applied.power_limit;
+                config.custom_temp_limit = applied.temp_limit;
+                config.custom_skin_temp_limit = applied.skin_temp_limit;
+                config.fan_level = applied.fan_level;
+                config.fan_enabled = applied.fan_enabled;
+                println!(
+                    "[Fast-Init] Profile '{}' applied ({}W, curve={}/{})",
+                    applied.name, applied.power_limit, applied.core_curve, applied.skin_curve
+                );
             }
-            None => {
+            Err(e) => {
                 let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit, Some(config.custom_skin_temp_limit));
-                println!("[Fast-Init] Fallback limits applied: Success = {}", res.success);
+                println!("[Fast-Init] Profile '{}' resolve failed ({}). Fallback TDP success={}", profile_name, e, res.success);
             }
         }
     } else {
         let res = set_custom_limits(config.custom_tdp, config.custom_temp_limit, Some(config.custom_skin_temp_limit));
         println!("[Fast-Init] Custom limits applied: Success = {}", res.success);
-        
+
         if !config.smart_fan_config.enabled {
             if config.fan_enabled {
                 let padded = format!("{:02}", config.fan_level);
@@ -140,6 +202,12 @@ pub fn apply_boot_hardware_limits(config: &AppConfig) {
             }
         }
     }
+
+    gpu::apply_saved_gpu_limits(
+        config.gpu_clock_limit_enabled,
+        config.gpu_max_clock_mhz,
+        &config.gpu_tgp_mode,
+    );
 }
 
 fn get_config_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -166,6 +234,86 @@ fn save_config_internal(app: &tauri::AppHandle, config: &AppConfig) -> Result<()
     let content = toml::to_string_pretty(config).map_err(|e| e.to_string())?;
     std::fs::write(&path, content).map_err(|e| format!("Failed to write config: {}", e))?;
     Ok(())
+}
+
+fn apply_named_profile_internal(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    name: &str,
+    remember_for_power_source: bool,
+    source: &str,
+) -> Result<AppliedProfile, String> {
+    let mut config = load_config_internal(app);
+    let resolved = core::profile_apply::resolve_profile(name, &config.profile_fan_bindings)?;
+    let mut smart = config.smart_fan_config.clone();
+    let mut applied = core::profile_apply::apply_resolved(&resolved, &mut smart);
+    applied.source = source.to_string();
+    applied.on_ac = core::power::is_on_ac();
+
+    config.smart_fan_config = smart.clone();
+    config.active_profile_name = applied.name.clone();
+    config.custom_tdp = applied.power_limit;
+    config.custom_temp_limit = applied.temp_limit;
+    config.custom_skin_temp_limit = applied.skin_temp_limit;
+    config.fan_level = applied.fan_level;
+    config.fan_enabled = applied.fan_enabled;
+    if remember_for_power_source && config.ac_dc_auto_switch {
+        if applied.on_ac {
+            config.ac_profile_name = applied.name.clone();
+        } else {
+            config.battery_profile_name = applied.name.clone();
+        }
+    }
+
+    if let Ok(mut sf) = state.smart_fan.lock() {
+        sf.config = smart;
+        sf.temp_history.clear();
+        sf.last_applied_level = applied.fan_level;
+    }
+    save_config_internal(app, &config)?;
+    let _ = app.emit("profile_applied", &applied);
+    Ok(applied)
+}
+
+fn spawn_power_source_watcher(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut last = core::power::is_on_ac();
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            let now = core::power::is_on_ac();
+            if now == last {
+                continue;
+            }
+            last = now;
+            let status = core::power::get_power_status();
+            let _ = app.emit("power_source_changed", &status);
+            let config = load_config_internal(&app);
+            if !config.ac_dc_auto_switch {
+                continue;
+            }
+            let target = if now {
+                config.ac_profile_name.clone()
+            } else {
+                config.battery_profile_name.clone()
+            };
+            if target.is_empty() || target == config.active_profile_name {
+                continue;
+            }
+            let state = app.state::<AppState>();
+            match apply_named_profile_internal(&app, &*state, &target, false, "power-source") {
+                Ok(applied) => {
+                    crate::core::logger::add_log(&format!(
+                        "AC/DC auto-switch -> {} ({})",
+                        applied.label,
+                        if now { "AC" } else { "Battery" }
+                    ));
+                }
+                Err(e) => {
+                    crate::core::logger::add_log(&format!("AC/DC auto-switch failed: {}", e));
+                }
+            }
+        }
+    });
 }
 
 #[tauri::command]
@@ -199,11 +347,50 @@ fn set_export_on_shutdown(state: tauri::State<'_, AppState>, enabled: bool) {
 }
 
 #[tauri::command]
-fn run_profile(profile: String) -> String {
-    match get_profile(&profile) {
-        Some(p) => apply_profile(p),
-        None => "Unknown profile".to_string(),
+fn run_profile(app: tauri::AppHandle, state: tauri::State<'_, AppState>, profile: String) -> Result<String, String> {
+    let applied = apply_named_profile_internal(&app, &state, &profile, true, "user")?;
+    Ok(format!("Applied profile: {}", applied.label))
+}
+
+#[tauri::command]
+fn apply_named_profile(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    name: String,
+    remember_for_power_source: Option<bool>,
+    source: Option<String>,
+) -> Result<AppliedProfile, String> {
+    apply_named_profile_internal(
+        &app,
+        &state,
+        &name,
+        remember_for_power_source.unwrap_or(true),
+        source.as_deref().unwrap_or("user"),
+    )
+}
+
+#[tauri::command]
+fn get_power_status() -> core::power::PowerStatus {
+    core::power::get_power_status()
+}
+
+#[tauri::command]
+fn get_battery_health_status() -> core::power::BatteryHealthStatus {
+    core::power::probe_battery_health()
+}
+
+#[tauri::command]
+fn set_battery_health_mode(
+    app: tauri::AppHandle,
+    enabled: bool,
+) -> Result<core::power::BatteryHealthStatus, String> {
+    let status = core::power::set_battery_health_mode(enabled)?;
+    if status.supported {
+        let mut config = load_config_internal(&app);
+        config.charge_limit_enabled = enabled && status.health_mode;
+        save_config_internal(&app, &config)?;
     }
+    Ok(status)
 }
 
 #[tauri::command]
@@ -310,62 +497,137 @@ async fn load_fan_curves(app: tauri::AppHandle) -> Result<String, String> {
     Ok(content)
 }
 
+fn attach_gpu_telemetry(data: &mut Option<serde_json::Value>, gpu: &GpuTelemetry) {
+    let gpu_value = serde_json::to_value(gpu).unwrap_or(serde_json::Value::Null);
+    match data {
+        Some(serde_json::Value::Object(obj)) => {
+            obj.insert("gpu".to_string(), gpu_value);
+        }
+        Some(_) | None => {
+            *data = Some(serde_json::json!({ "gpu": gpu_value }));
+        }
+    }
+}
+
+fn apply_gpu_fan_safety(temp_val: f64, skin_val: f64, gpu_temp: f64, current_level: u32) -> (u32, bool) {
+    let mut target_level = current_level;
+    let mut override_applied = false;
+
+    if temp_val >= 95.0 || skin_val >= 56.0 || gpu_temp >= 90.0 {
+        target_level = target_level.max(39);
+        override_applied = true;
+    } else if temp_val >= 90.0 || skin_val >= 52.0 || gpu_temp >= 84.0 {
+        target_level = target_level.max(if gpu_temp >= 84.0 { 34 } else { 30 });
+        override_applied = true;
+    }
+
+    (target_level, override_applied)
+}
+
 #[tauri::command]
 fn get_cpu_status(state: tauri::State<'_, AppState>) -> RyzenAdjResponse {
+    let gpu = gpu::get_gpu_telemetry();
+    let gpu_temp = if gpu.available { gpu.temperature_c } else { 0.0 };
     let mut res = query_cpu_status();
-    if res.success {
-        if let Some(ref mut data) = res.data {
-            if let Some(obj) = data.as_object_mut() {
-                let mut active_level = 0;
-                let mut is_enabled = false;
-                let mut decision_temp = 0.0;
-                let mut is_instant = false;
-                
-                if let Ok(mut smart_fan) = state.smart_fan.lock() {
-                    is_enabled = smart_fan.config.enabled;
-                    let temp_val = obj.get("tctl_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                    let skin_val = obj.get("apu_skin_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                    
-                    if is_enabled {
-                        let (applied_level, d_temp, was_instant, _changed) = process_smart_fan(temp_val, skin_val, &mut *smart_fan);
-                        active_level = applied_level;
-                        decision_temp = d_temp;
-                        is_instant = was_instant;
-                    } else {
-                        let manual_level = smart_fan.last_applied_level;
-                        if manual_level > 0 {
-                            let mut target_level = manual_level;
-                            let mut override_applied = false;
-                            
-                            if temp_val >= 95.0 || skin_val >= 56.0 {
-                                target_level = target_level.max(39);
-                                override_applied = true;
-                            } else if temp_val >= 90.0 || skin_val >= 52.0 {
-                                target_level = target_level.max(30);
-                                override_applied = true;
-                            }
-                            
-                            if override_applied && target_level != manual_level {
-                                let padded = format!("{:02}", target_level);
-                                apply_fan_mode(&format!("{}:{}", padded, padded));
-                            }
-                            active_level = target_level;
-                        } else {
-                            active_level = 0;
+    attach_gpu_telemetry(&mut res.data, &gpu);
+
+    // GPU telemetry must be available even when RyzenAdj status fails (e.g. not elevated).
+    if res.data.is_none() {
+        res.data = Some(serde_json::json!({}));
+    }
+    if let Some(data) = res.data.as_mut() {
+        if let Some(obj) = data.as_object_mut() {
+            if !obj.contains_key("dgpu_brand") {
+                obj.insert(
+                    "dgpu_brand".to_string(),
+                    serde_json::Value::String(crate::core::ryzen_adj::get_dgpu_brand().to_string()),
+                );
+            }
+            let ps = core::power::get_power_status();
+            obj.insert("on_ac".to_string(), serde_json::Value::Bool(ps.on_ac));
+            obj.insert(
+                "battery_percent".to_string(),
+                serde_json::Value::Number(serde_json::Number::from(ps.battery_percent)),
+            );
+            obj.insert(
+                "power_source_label".to_string(),
+                serde_json::Value::String(ps.source_label.clone()),
+            );
+        }
+    }
+
+    if let Some(ref mut data) = res.data {
+        if let Some(obj) = data.as_object_mut() {
+            let mut active_level = 0;
+            let mut is_enabled = false;
+            let mut decision_temp = 0.0;
+            let mut is_instant = false;
+
+            if let Ok(mut smart_fan) = state.smart_fan.lock() {
+                is_enabled = smart_fan.config.enabled;
+                let temp_val = obj.get("tctl_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let skin_val = obj.get("apu_skin_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
+
+                if is_enabled {
+                    let (applied_level, d_temp, was_instant, _changed) =
+                        process_smart_fan(temp_val, skin_val, gpu_temp, &mut *smart_fan);
+                    active_level = applied_level;
+                    decision_temp = d_temp;
+                    is_instant = was_instant;
+                } else {
+                    let manual_level = smart_fan.last_applied_level;
+                    if manual_level > 0 {
+                        let (target_level, override_applied) =
+                            apply_gpu_fan_safety(temp_val, skin_val, gpu_temp, manual_level);
+                        if override_applied && target_level != manual_level {
+                            let padded = format!("{:02}", target_level);
+                            apply_fan_mode(&format!("{}:{}", padded, padded));
                         }
+                        active_level = target_level;
+                    } else {
+                        active_level = 0;
                     }
                 }
-                
-                obj.insert("smart_fan_enabled".to_string(), serde_json::Value::Bool(is_enabled));
-                obj.insert("smart_fan_active_level".to_string(), serde_json::Value::Number(serde_json::Number::from(active_level)));
-                if is_enabled {
-                    obj.insert("smart_fan_decision_temp".to_string(), serde_json::Value::Number(serde_json::Number::from_f64(decision_temp).unwrap_or(serde_json::Number::from(0))));
-                    obj.insert("smart_fan_is_instant".to_string(), serde_json::Value::Bool(is_instant));
-                }
+            }
+
+            obj.insert("on_ac".to_string(), serde_json::Value::Bool(core::power::is_on_ac()));
+            obj.insert("smart_fan_enabled".to_string(), serde_json::Value::Bool(is_enabled));
+            obj.insert(
+                "smart_fan_active_level".to_string(),
+                serde_json::Value::Number(serde_json::Number::from(active_level)),
+            );
+            if is_enabled {
+                obj.insert(
+                    "smart_fan_decision_temp".to_string(),
+                    serde_json::Value::Number(
+                        serde_json::Number::from_f64(decision_temp).unwrap_or(serde_json::Number::from(0)),
+                    ),
+                );
+                obj.insert("smart_fan_is_instant".to_string(), serde_json::Value::Bool(is_instant));
             }
         }
     }
     res
+}
+
+#[tauri::command]
+fn get_gpu_telemetry() -> GpuTelemetry {
+    gpu::get_gpu_telemetry()
+}
+
+#[tauri::command]
+fn set_gpu_clock_limit(max_mhz: u32) -> Result<GpuCommandResponse, String> {
+    gpu::set_gpu_clock_limit(max_mhz)
+}
+
+#[tauri::command]
+fn reset_gpu_clock_limit() -> Result<GpuCommandResponse, String> {
+    gpu::reset_gpu_clock_limit()
+}
+
+#[tauri::command]
+fn set_gpu_tgp_mode(mode: String) -> Result<GpuCommandResponse, String> {
+    gpu::set_gpu_tgp_mode(&mode)
 }
 
 
@@ -518,8 +780,8 @@ pub fn run() {
     let is_fast_init = args.contains(&"--fast-init".to_string()) || args.contains(&"--autostart".to_string());
     
     // FAST-INIT: Immediately enforce hardware safety limits in < 50ms before building Tauri / Webview2
-    let boot_config = load_standalone_config();
-    apply_boot_hardware_limits(&boot_config);
+    let mut boot_config = load_standalone_config();
+    apply_boot_hardware_limits(&mut boot_config);
 
     if is_fast_init && args.contains(&"--exit-after-init".to_string()) {
         println!("[Fast-Init] Hardware limits applied successfully. Exiting.");
@@ -552,11 +814,19 @@ pub fn run() {
             save_app_config,
             get_system_info,
             save_fan_curves,
-            load_fan_curves
+            load_fan_curves,
+            get_gpu_telemetry,
+            set_gpu_clock_limit,
+            reset_gpu_clock_limit,
+            set_gpu_tgp_mode,
+            apply_named_profile,
+            get_power_status,
+            get_battery_health_status,
+            set_battery_health_mode
         ])
         .setup(|app| {
             // Load and reapply settings immediately on boot
-            let config = load_config_internal(app.app_handle());
+            let mut config = load_config_internal(app.app_handle());
             
             // 1. Sync AppState parameters
             let state = app.state::<AppState>();
@@ -578,9 +848,28 @@ pub fn run() {
                 });
             }
 
-            // 2. Reapply hardware settings (TDP / Temp limits / Fan speed)
+            // 2. Reapply hardware settings (TDP / Temp limits / Fan speed / GPU)
             println!("[Boot Config] Reapplying stored profile settings...");
-            apply_boot_hardware_limits(&config);
+            apply_boot_hardware_limits(&mut config);
+            if let Ok(mut smart_fan) = state.smart_fan.lock() {
+                smart_fan.config = config.smart_fan_config.clone();
+            }
+            let _ = save_config_internal(app.app_handle(), &config);
+
+            spawn_power_source_watcher(app.handle().clone());
+
+            // NVIDIA driver may not be ready at logon; retry GPU limits after a short delay.
+            let gpu_enabled = config.gpu_clock_limit_enabled;
+            let gpu_mhz = config.gpu_max_clock_mhz;
+            let gpu_tgp = config.gpu_tgp_mode.clone();
+            if gpu_enabled || !gpu_tgp.is_empty() {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                    println!("[GPU] Delayed reapply after driver init...");
+                    gpu::apply_saved_gpu_limits(gpu_enabled, gpu_mhz, &gpu_tgp);
+                });
+            }
+
             // Check command line arguments
             let args: Vec<String> = std::env::args().collect();
             let launch_as_widget = args.contains(&"--widget".to_string());

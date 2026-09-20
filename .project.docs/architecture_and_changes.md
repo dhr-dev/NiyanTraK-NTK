@@ -496,3 +496,60 @@ NiyanTraK now features an ultra-compact desktop companion widget and complete na
 - **Fix**: Updated `hooks.nsh` to execute `Add-MpPreference -ExclusionPath '$INSTDIR'` during `NSIS_HOOK_PREINSTALL` so Defender does not block or quarantine driver binaries during extraction, and `Remove-MpPreference -ExclusionPath '$INSTDIR'` during `NSIS_HOOK_POSTUNINSTALL` for clean uninstallation.
 
 
+---
+
+## 20. NVIDIA GPU Clock Clamp & TGP Control (v4.3.4-beta)
+
+### 20.1 Why wattage sliders are not used
+Mobile RTX GPUs reject `nvidia-smi -pl`. NiyanTraK therefore clamps **maximum core clock** (`nvidia-smi -lgc <hw_min>,<max>`) so the GPU stays on a lower voltage curve, and optionally sets HP EC TGP via OmenHwCtl (`-MinGpuPower` / `-MedGpuPower` / `-MaxGpuPower`).
+
+### 20.2 Backend module (`src-tauri/src/core/gpu.rs`)
+- Detects NVIDIA from the existing display-adapter registry brand, then locates `nvidia-smi`.
+- Telemetry (temp, power, clocks, util, lock state) is queried with `CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS` and attached to the existing `get_cpu_status` poll.
+- Clock clamp stores **max only** (1100–1800 MHz, default 1425). Min clock is the hardware floor so idle downclock still works.
+- Saved clamp + optional TGP are applied in `apply_boot_hardware_limits` and retried 10s later in case the NVIDIA driver is not ready at logon.
+- Uninstall (`hooks.nsh`) runs `nvidia-smi -rgc`. Clocks are **not** reset on every app exit, so thermal protection survives closing the UI.
+
+### 20.3 Fan coupling
+- `SmartFanConfig.use_gpu_temp` feeds `max(CPU core, GPU core)` into the existing core curve.
+- Safety override: GPU ≥ 84°C → at least level 34; GPU ≥ 90°C → level 39.
+
+### 20.4 UI
+- Dedicated **GPU Power & Clamp** card under CPU Power on Quick Control (hidden on non-NVIDIA machines).
+- Monitor strip shows live GPU core temp + watts next to CPU thermals.
+- Fan Curve panel adds a **Couple GPU** checkbox on the core-curve header.
+
+
+---
+
+## 21. AC/DC Auto-Switch, Charge Limit, and Profile Graph Binding (v4.3.5-beta)
+
+### 21.1 AC / battery auto-switch
+- Settings toggle **Auto-switch on plug / unplug** with separate AC and battery profile pickers (built-in + custom).
+- Rust watches `GetSystemPowerStatus` every 1.5s. On AC line change it applies the assigned profile through the same path as clicking a profile card (TDP, temp/skin limits, static fan **or** bound smart-fan graphs).
+- Fast-init / logon uses the profile that matches the current power source when auto-switch is on.
+- Manual profile clicks while auto-switch is on update the assignment for the **current** source (last-used-on-AC / last-used-on-battery).
+
+### 21.2 80% battery charge limit
+- Probes `root/hp/instrumentedBIOS` `HP_BIOSEnumeration` for Battery Health Manager / Adaptive Battery Optimizer / similar names.
+- If the BIOS exposes it, Settings can set the conservative **Maximize battery health** value (~80%).
+- If the BIOS does not expose it (typical on many Victus/Omen consumer units), the toggle stays disabled with an explicit reason. There is no software fake of an EC charge gate.
+
+### 21.3 Profile ↔ named fan graph binding
+- Each saved named core/skin graph can be bound to a profile from the Fan Curve page.
+- Applying that profile loads those slots into Smart Auto and enables it. Unbound profiles apply their static fan level from `presets.json`.
+- Profile cards show the bound graph name(s) in place of the generic fan label.
+
+### 21.5 Settings dropdown stacking fix
+- Fixed `custom-select-dropdown` in settings-panel rendering behind subsequent cards (such as Battery Health) by elevating `.settings-card` with `position: relative` and `z-index: 50` when a dropdown is open (`:has(.custom-select-dropdown)`, `.card-has-dropdown`), and added max-height and custom scrollbar styling to the dropdown list.
+
+### 21.4 Temp → wattage and watt → fan (designed, not in this pass)
+These belong in the same MAX-decider family as the dual fan curves:
+
+1. **Temp → TDP derate** (safety, never a boost): points of `(temp_C, max_watts)` evaluated in the 2s poll. Applied as `min(profile_tdp, curve_watts)`. The selected profile is the ceiling; heat only lowers wattage. GPU clamp stays independent.
+2. **Watt → fan** (lead the heat): package power (and optionally GPU watts) as a third MAX() input so fans spool when the 35–45W step hits, before the heatpipe soaks. Same stepped lookup as the temp curves, with cooldown so pitch does not chatter.
+
+Do **not** let the three loops fight: watt→fan only raises fan floor; temp→watt only lowers TDP; temp→fan remains the acoustic curve. Enable independently, like core/skin/GPU checkboxes.
+
+Suggested extra features after that: per-app profiles, adapter-watt lockout of Extreme, session thermal graph.
+

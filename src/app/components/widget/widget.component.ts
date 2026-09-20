@@ -508,6 +508,12 @@ export class WidgetComponent implements OnInit, OnDestroy {
       await win.listen('profiles_changed', async () => {
         await this.loadPinnedProfiles();
       });
+      await win.listen<any>('profile_applied', (event) => {
+        if (event.payload?.name) {
+          this.activeProfile = event.payload.name;
+          this.activeTdpStage = event.payload.powerLimit ?? this.activeTdpStage;
+        }
+      });
     } catch (e) {
       console.error('Failed to set up Tauri event listeners', e);
     }
@@ -638,16 +644,13 @@ export class WidgetComponent implements OnInit, OnDestroy {
   async applyProfile(profile: any) {
     this.activeProfile = profile.name;
     this.activeTdpStage = profile.powerLimit;
-    
-    // Apply TDP
     try {
-      await this.ryzenService.setTdp(profile.powerLimit, 90);
-      
-      // Apply Fan level corresponding to preset
-      const padded = String(profile.fanLevel).padStart(2, '0');
-      const level = `${padded}:${padded}`;
-      await invoke('set_fan_mode', { mode: level });
-      
+      const applied = await invoke<any>('apply_named_profile', {
+        name: profile.name,
+        rememberForPowerSource: true,
+        source: 'user'
+      });
+      this.activeTdpStage = applied.powerLimit ?? profile.powerLimit;
       this.pollStatus();
     } catch (e) {
       console.error('Failed to apply profile inside widget', e);

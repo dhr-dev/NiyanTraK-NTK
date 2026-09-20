@@ -29,7 +29,10 @@
     ${EndIf}
 
     # Add install location to Windows Defender exclusion list to prevent WinRing0x64.sys quarantine
-    ExecWait 'powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Add-MpPreference -ExclusionPath ''$INSTDIR'' -ErrorAction SilentlyContinue"'
+    Push $3
+    StrCpy $3 "$\"powershell.exe$\" -ExecutionPolicy Bypass -WindowStyle Hidden -Command $\"Add-MpPreference -ExclusionPath '$INSTDIR' -ErrorAction SilentlyContinue$\""
+    ExecWait $3
+    Pop $3
 
 done:
     Pop $2
@@ -44,6 +47,10 @@ done:
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
-    # Remove Windows Defender exclusion on uninstall
-    ExecWait 'powershell.exe -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Remove-MpPreference -ExclusionPath ''$INSTDIR'' -ErrorAction SilentlyContinue"'
+    Push $0
+    StrCpy $0 "$\"powershell.exe$\" -ExecutionPolicy Bypass -WindowStyle Hidden -Command $\"Remove-MpPreference -ExclusionPath '$INSTDIR' -ErrorAction SilentlyContinue$\""
+    ExecWait $0
+    StrCpy $0 "$\"powershell.exe$\" -ExecutionPolicy Bypass -WindowStyle Hidden -Command $\"if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { nvidia-smi -rgc | Out-Null }$\""
+    ExecWait $0
+    Pop $0
 !macroend

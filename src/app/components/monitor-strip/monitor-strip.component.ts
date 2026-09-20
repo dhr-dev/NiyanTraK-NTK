@@ -141,7 +141,22 @@ export interface ShowLineConfig {
 
             <!-- Inline telemetry values -->
             <div class="telemetry-inline-row">
+
+              <div class="telemetry-item power-source-item" [class.power-source-item--ac]="metrics.powerOnAc" [class.power-source-item--dc]="!metrics.powerOnAc" title="Windows power source (AC adapter)">
+                <span class="limit-dot" [style.background]="metrics.powerOnAc ? '#22c55e' : '#f59e0b'" style="width:5px; height:5px;"></span>
+                <span class="lbl">PWR:</span>
+                <span class="val">{{ metrics.powerSourceLabel || (metrics.powerOnAc ? 'AC' : 'Battery') }}</span>
+                <span class="limit-val" *ngIf="metrics.batteryPercent <= 100" style="font-size: 11px; color: #888; margin-left: 2px;">{{ metrics.batteryPercent }}%</span>
+              </div>
+              <span class="telemetry-divider">|</span>
               
+             <div class="telemetry-item" *ngIf="metrics.gpuAvailable && metrics.gpuTemp > 0" title="NVIDIA GPU core">
+                <span class="limit-dot" style="background:#76b900; width:5px; height:5px;"></span>
+                <span class="lbl">GPU:</span>
+                <span class="val">{{ metrics.gpuTemp | number:'1.0-0' }}°C</span>
+                <span class="limit-val" style="font-size: 11px; color: #888; margin-left: 2px;">{{ metrics.gpuPower | number:'1.0-0' }}W</span>
+              </div>
+              <span class="telemetry-divider" *ngIf="metrics.gpuAvailable && metrics.gpuTemp > 0">|</span>
              <div class="telemetry-item" *ngIf="metrics.dgpuSkin > 0" (click)="toggleLine('dgpuSkin')" title="Toggle graph line" [style.opacity]="showLine.dgpuSkin ? 1 : 0.65">
                 <span class="limit-dot" style="background:#06b6d4; width:5px; height:5px;" [class.dot--hidden]="!showLine.dgpuSkin"></span>
                 <span class="lbl">dGPU:</span>
@@ -273,7 +288,7 @@ export interface ShowLineConfig {
 
       </ng-container>
 
-      <!-- COMPACT MODE LAYOUT (For fancurve page) -->
+      <!-- COMPACT MODE LAYOUT (Settings / Fan curve) -->
       <div class="monitor-compact-row" *ngIf="compactMode">
         <!-- CPU Package Power -->
         <div class="monitor-compact-seg">
@@ -777,9 +792,12 @@ export interface ShowLineConfig {
     }
     .monitor-compact-row {
       display: flex;
+      flex-wrap: wrap;
       gap: 10px;
       width: 100%;
     }
+    .power-source-item--ac .val { color: #86efac; }
+    .power-source-item--dc .val { color: #fcd34d; }
     .monitor-compact-seg {
       flex: 1;
       display: flex;
@@ -870,6 +888,9 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     apuSkinLimit: 56,
     dgpuSkin: 0,
     dgpuSkinLimit: 37.5,
+    powerOnAc: true,
+    batteryPercent: 255,
+    powerSourceLabel: 'Unknown',
     activeFanLevel: 0
   };
 

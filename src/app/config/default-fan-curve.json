@@ -19,6 +19,7 @@
     "enabled": false,
     "use_core_curve": true,
     "use_skin_curve": false,
+    "use_gpu_temp": false,
     "instant_spool_temp": 85,
     "average_poll_size": 3,
     "cooldown_secs": 10,

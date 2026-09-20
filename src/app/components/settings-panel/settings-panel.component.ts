@@ -1,8 +1,9 @@
-import { Component, OnInit, Output, EventEmitter, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, Output, EventEmitter, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { invoke } from '@tauri-apps/api/core';
 import { WebviewWindow, getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import DEFAULT_PROFILES from '../../config/presets.json';
 
 export interface WidgetSettings {
   showTemp: boolean;
@@ -18,6 +19,10 @@ export interface AppSettings {
   customLogExportHours: number;
   exportOnShutdown: boolean;
   widget: WidgetSettings;
+  acDcAutoSwitch: boolean;
+  acProfileName: string;
+  batteryProfileName: string;
+  chargeLimitEnabled: boolean;
 }
 
 @Component({
@@ -28,10 +33,116 @@ export interface AppSettings {
     <div class="settings-container">
       <div class="settings-header">
         <h2 class="settings-title">System Settings</h2>
-        <p class="settings-subtitle">Manage system integration, window behaviors, and desktop widget preferences.</p>
+        <p class="settings-subtitle">AC/battery detection, charge limit, tray behavior, logs, and widget layout. Power controls are the first cards below.</p>
       </div>
 
       <div class="settings-grid">
+        <!-- AC / BATTERY AUTO-SWITCH -->
+        <section class="settings-card" [class.card-has-dropdown]="profileDropdown === 'ac' || profileDropdown === 'dc'">
+          <h3 class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="card-icon">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+            </svg>
+            Power Source Profiles
+            <span class="power-pill" [class.power-pill--ac]="onAc" [class.power-pill--dc]="!onAc">{{ onAc ? 'AC' : 'Battery' }}</span>
+          </h3>
+
+          <div class="power-live-bar" [class.power-live-bar--ac]="onAc" [class.power-live-bar--dc]="!onAc">
+            <span class="power-live-icon">{{ onAc ? '⚡' : '🔋' }}</span>
+            <div class="power-live-text">
+              <span class="power-live-main">{{ powerSourceLabel }}</span>
+              <span class="power-live-sub" *ngIf="batteryPercent <= 100">Pack {{ batteryPercent }}% · Windows AC line detector</span>
+              <span class="power-live-sub" *ngIf="batteryPercent > 100">Windows AC line detector (battery % unavailable)</span>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <span class="setting-label">Auto-switch on plug / unplug</span>
+              <span class="setting-desc">Apply the assigned AC or battery profile automatically when the adapter is connected or removed. Manual profile clicks update the assignment for the current power source.</span>
+            </div>
+            <label class="switch-container">
+              <input type="checkbox" [(ngModel)]="settings.acDcAutoSwitch" (change)="onAutoSwitchToggle()">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-divider"></div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <span class="setting-label">Plugged-in (AC) profile</span>
+              <span class="setting-desc">Used while the charger is connected.</span>
+            </div>
+            <div class="custom-select-container" (click)="$event.stopPropagation()">
+              <div class="custom-select-trigger" (click)="toggleProfileDropdown('ac')" [class.active]="profileDropdown === 'ac'">
+                <span>{{ profileLabel(settings.acProfileName) }}</span>
+                <svg class="custom-select-arrow" [class.open]="profileDropdown === 'ac'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <div class="custom-select-dropdown" *ngIf="profileDropdown === 'ac'">
+                <div class="custom-select-option"
+                     *ngFor="let p of profileOptions"
+                     [class.selected]="settings.acProfileName === p.name"
+                     (click)="selectPowerProfile('ac', p.name)">
+                  {{ p.label }}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <span class="setting-label">On battery profile</span>
+              <span class="setting-desc">Used when running from the pack. Keep this conservative (12–25W).</span>
+            </div>
+            <div class="custom-select-container" (click)="$event.stopPropagation()">
+              <div class="custom-select-trigger" (click)="toggleProfileDropdown('dc')" [class.active]="profileDropdown === 'dc'">
+                <span>{{ profileLabel(settings.batteryProfileName) }}</span>
+                <svg class="custom-select-arrow" [class.open]="profileDropdown === 'dc'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <div class="custom-select-dropdown" *ngIf="profileDropdown === 'dc'">
+                <div class="custom-select-option"
+                     *ngFor="let p of profileOptions"
+                     [class.selected]="settings.batteryProfileName === p.name"
+                     (click)="selectPowerProfile('dc', p.name)">
+                  {{ p.label }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- BATTERY CHARGE LIMIT -->
+        <section class="settings-card">
+          <h3 class="card-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="card-icon">
+              <rect x="2" y="7" width="18" height="10" rx="2"></rect>
+              <line x1="22" y1="11" x2="22" y2="13"></line>
+            </svg>
+            Battery Health
+          </h3>
+
+          <div class="setting-item">
+            <div class="setting-info">
+              <span class="setting-label">Limit charge to 80%</span>
+              <span class="setting-desc" *ngIf="batteryHealth.supported">Uses HP Battery Health Manager ({{ batteryHealth.settingName }}). Current BIOS value: {{ batteryHealth.currentValue || 'unknown' }}.</span>
+              <span class="setting-desc" *ngIf="!batteryHealth.supported && !batteryHealth.loading">{{ batteryHealth.reason || 'This BIOS does not expose a charge-limit setting. Common on Victus/Omen consumer units.' }}</span>
+              <span class="setting-desc" *ngIf="batteryHealth.loading">Probing HP BIOS WMI for Battery Health Manager…</span>
+            </div>
+            <label class="switch-container" [class.switch-disabled]="!batteryHealth.supported || batteryHealth.loading">
+              <input type="checkbox"
+                [ngModel]="batteryHealth.healthMode"
+                (ngModelChange)="onChargeLimitToggle($event)"
+                [disabled]="!batteryHealth.supported || batteryHealth.loading">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </section>
+
         <!-- WINDOW & TRAY OPTIONS -->
         <section class="settings-card">
           <h3 class="card-title">
@@ -67,7 +178,7 @@ export interface AppSettings {
         </section>
 
         <!-- DIAGNOSTIC LOGS OPTIONS -->
-        <section class="settings-card">
+        <section class="settings-card" [class.card-has-dropdown]="dropdownOpen">
           <h3 class="card-title">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" class="card-icon" style="stroke-linecap: round; stroke-linejoin: round;">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -254,12 +365,18 @@ export interface AppSettings {
       gap: 16px;
     }
     .settings-card {
+      position: relative;
+      z-index: 1;
       background: rgba(30, 30, 32, 0.4);
       border: 1px solid rgba(255, 255, 255, 0.05);
       border-radius: 12px;
       padding: 16px;
       backdrop-filter: blur(16px);
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+    .settings-card:has(.custom-select-dropdown),
+    .settings-card.card-has-dropdown {
+      z-index: 50;
     }
     .card-title {
       font-size: 14px;
@@ -274,6 +391,51 @@ export interface AppSettings {
       width: 16px;
       height: 16px;
       color: #3b82f6;
+    }
+    .power-pill {
+      margin-left: auto;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .power-pill--ac {
+      color: #22c55e;
+      background: rgba(34, 197, 94, 0.12);
+      border-color: rgba(34, 197, 94, 0.35);
+    }
+    .power-pill--dc {
+      color: #f59e0b;
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+    .power-live-bar {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.06);
+      background: #141414;
+    }
+    .power-live-bar--ac {
+      border-color: rgba(34, 197, 94, 0.25);
+      background: rgba(34, 197, 94, 0.06);
+    }
+    .power-live-bar--dc {
+      border-color: rgba(245, 158, 11, 0.25);
+      background: rgba(245, 158, 11, 0.06);
+    }
+    .power-live-icon { font-size: 18px; line-height: 1.2; }
+    .power-live-text { display: flex; flex-direction: column; gap: 2px; }
+    .power-live-main { font-size: 14px; font-weight: 600; color: #fff; }
+    .power-live-sub { font-size: 11px; color: #888; }
+    .switch-disabled {
+      opacity: 0.4;
+      pointer-events: none;
     }
     .setting-item {
       display: flex;
@@ -380,6 +542,7 @@ export interface AppSettings {
       position: relative;
       width: 150px;
       user-select: none;
+      z-index: 2;
     }
     .custom-select-trigger {
       display: flex;
@@ -426,9 +589,18 @@ export interface AppSettings {
       border-radius: 8px;
       padding: 4px;
       z-index: 100;
+      max-height: 220px;
+      overflow-y: auto;
       backdrop-filter: blur(12px);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
       animation: dropdown-fade-in 150ms ease-out;
+    }
+    .custom-select-dropdown::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-select-dropdown::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
     }
     @keyframes dropdown-fade-in {
       from { opacity: 0; transform: translateY(-4px); }
@@ -501,7 +673,8 @@ export interface AppSettings {
     }
   `]
 })
-export class SettingsPanelComponent implements OnInit {
+export class SettingsPanelComponent implements OnInit, OnDestroy {
+  private powerPollTimer: ReturnType<typeof setInterval> | null = null;
   @Output() showToast = new EventEmitter<{ message: string; type: 'success' | 'error' | 'info' }>();
 
   settings: AppSettings = {
@@ -515,11 +688,35 @@ export class SettingsPanelComponent implements OnInit {
       showTdp: true,
       showFan: true,
       showProfiles: true
-    }
+    },
+    acDcAutoSwitch: false,
+    acProfileName: 'table',
+    batteryProfileName: 'battery',
+    chargeLimitEnabled: false
   };
 
   isWidgetRunning = false;
   lastExportTimeLabel = 'Never';
+  onAc = true;
+  batteryPercent = 255;
+  powerSourceLabel = 'Detecting…';
+  profileDropdown: 'ac' | 'dc' | null = null;
+  profileOptions: { name: string; label: string }[] = [...DEFAULT_PROFILES.map((p: any) => ({ name: p.name, label: p.label }))];
+  batteryHealth: {
+    supported: boolean;
+    healthMode: boolean;
+    settingName: string;
+    currentValue: string;
+    reason: string;
+    loading: boolean;
+  } = {
+    supported: false,
+    healthMode: false,
+    settingName: '',
+    currentValue: '',
+    reason: '',
+    loading: true
+  };
 
   dropdownOpen = false;
   dropdownOptions: { value: AppSettings['logExportSchedule']; label: string }[] = [
@@ -548,13 +745,18 @@ export class SettingsPanelComponent implements OnInit {
   @HostListener('document:click')
   onDocumentClick() {
     this.dropdownOpen = false;
+    this.profileDropdown = null;
   }
 
   async ngOnInit() {
     await this.loadSettings();
     this.checkWidgetStatus();
     this.updateLastExportTimeLabel();
-    
+    await this.loadProfileOptions();
+    await this.refreshPowerStatus();
+    await this.refreshBatteryHealth();
+    this.powerPollTimer = setInterval(() => void this.refreshPowerStatus(), 3000);
+
     // Sync autostart status with OS registry
     try {
       this.settings.startOnStartup = await invoke<boolean>('get_autostart');
@@ -573,8 +775,38 @@ export class SettingsPanelComponent implements OnInit {
       await win.listen<WidgetSettings>('layout_changed', (event) => {
         this.settings.widget = event.payload;
       });
+      await win.listen<{ onAc?: boolean; batteryPercent?: number; sourceLabel?: string }>('power_source_changed', (event) => {
+        this.applyPowerPayload(event.payload);
+      });
+      await win.listen<{ onAc?: boolean }>('profile_applied', (event) => {
+        if (typeof event.payload?.onAc === 'boolean') {
+          this.onAc = event.payload.onAc;
+        }
+      });
     } catch (e) {
       console.error('Failed to listen to layout_changed in settings panel', e);
+    }
+  }
+
+  ngOnDestroy() {
+    if (this.powerPollTimer) {
+      clearInterval(this.powerPollTimer);
+      this.powerPollTimer = null;
+    }
+  }
+
+  private applyPowerPayload(payload: { onAc?: boolean; batteryPercent?: number; sourceLabel?: string } | null | undefined) {
+    if (!payload) return;
+    if (typeof payload.onAc === 'boolean') {
+      this.onAc = payload.onAc;
+    }
+    if (payload.batteryPercent !== undefined && payload.batteryPercent !== null) {
+      this.batteryPercent = Number(payload.batteryPercent);
+    }
+    if (payload.sourceLabel) {
+      this.powerSourceLabel = payload.sourceLabel;
+    } else if (typeof payload.onAc === 'boolean') {
+      this.powerSourceLabel = payload.onAc ? 'AC power (adapter)' : 'On battery';
     }
   }
 
@@ -588,6 +820,10 @@ export class SettingsPanelComponent implements OnInit {
         this.settings.logExportSchedule = config.logExportSchedule ?? 'disabled';
         this.settings.customLogExportHours = config.customLogExportHours ?? 1;
         this.settings.exportOnShutdown = config.exportOnShutdown ?? false;
+        this.settings.acDcAutoSwitch = (config as any).acDcAutoSwitch ?? false;
+        this.settings.acProfileName = (config as any).acProfileName || 'table';
+        this.settings.batteryProfileName = (config as any).batteryProfileName || 'battery';
+        this.settings.chargeLimitEnabled = (config as any).chargeLimitEnabled ?? false;
         if (config.widget) {
           this.settings.widget = {
             showTemp: config.widget.showTemp ?? true,
@@ -613,6 +849,10 @@ export class SettingsPanelComponent implements OnInit {
         logExportSchedule: this.settings.logExportSchedule,
         customLogExportHours: this.settings.customLogExportHours,
         exportOnShutdown: this.settings.exportOnShutdown,
+        acDcAutoSwitch: this.settings.acDcAutoSwitch,
+        acProfileName: this.settings.acProfileName,
+        batteryProfileName: this.settings.batteryProfileName,
+        chargeLimitEnabled: this.settings.chargeLimitEnabled,
         widget: {
           showTemp: this.settings.widget.showTemp,
           showTdp: this.settings.widget.showTdp,
@@ -623,6 +863,138 @@ export class SettingsPanelComponent implements OnInit {
       await invoke('save_app_config', { config: mergedConfig });
     } catch (e) {
       console.error('Failed to save settings to backend', e);
+    }
+  }
+
+  profileLabel(name: string): string {
+    return this.profileOptions.find(p => p.name === name)?.label || name || 'Select profile';
+  }
+
+  toggleProfileDropdown(which: 'ac' | 'dc') {
+    this.profileDropdown = this.profileDropdown === which ? null : which;
+    this.dropdownOpen = false;
+  }
+
+  async loadProfileOptions() {
+    const options = [...DEFAULT_PROFILES.map((p: any) => ({ name: p.name, label: p.label }))];
+    try {
+      const raw = await invoke<string>('load_custom_presets');
+      const custom = JSON.parse(raw || '[]');
+      if (Array.isArray(custom)) {
+        for (const p of custom) {
+          if (p?.name) options.push({ name: p.name, label: p.label || p.name });
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load custom presets for power-source picker', e);
+    }
+    this.profileOptions = options;
+  }
+
+  async refreshPowerStatus() {
+    try {
+      const status = await invoke<{
+        onAc: boolean;
+        batteryPercent?: number;
+        sourceLabel?: string;
+      }>('get_power_status');
+      this.applyPowerPayload(status);
+    } catch (e) {
+      console.error('Failed to read AC line status', e);
+    }
+  }
+
+  private invokeWithTimeout<T>(cmd: string, args?: Record<string, unknown>, ms = 8000): Promise<T> {
+    return Promise.race([
+      invoke<T>(cmd, args),
+      new Promise<T>((_, reject) =>
+        setTimeout(() => reject(new Error(`${cmd} timed out after ${ms}ms`)), ms)
+      )
+    ]);
+  }
+
+  async refreshBatteryHealth() {
+    this.batteryHealth.loading = true;
+    try {
+      const status = await this.invokeWithTimeout<any>('get_battery_health_status');
+      this.batteryHealth = {
+        supported: !!status?.supported,
+        healthMode: !!status?.healthMode,
+        settingName: status?.settingName || '',
+        currentValue: status?.currentValue || '',
+        reason: status?.reason || '',
+        loading: false
+      };
+      this.settings.chargeLimitEnabled = this.batteryHealth.healthMode;
+    } catch (e) {
+      this.batteryHealth = {
+        supported: false,
+        healthMode: false,
+        settingName: '',
+        currentValue: '',
+        reason: String(e),
+        loading: false
+      };
+    }
+  }
+
+  async onAutoSwitchToggle() {
+    await this.saveSettings();
+    this.showToast.emit({
+      message: this.settings.acDcAutoSwitch ? 'AC/battery auto-switch enabled' : 'AC/battery auto-switch disabled',
+      type: 'success'
+    });
+    if (this.settings.acDcAutoSwitch) {
+      const name = this.onAc ? this.settings.acProfileName : this.settings.batteryProfileName;
+      try {
+        await invoke('apply_named_profile', { name, rememberForPowerSource: false, source: 'power-source' });
+      } catch (e) {
+        this.showToast.emit({ message: 'Failed to apply power-source profile: ' + e, type: 'error' });
+      }
+    }
+  }
+
+  async selectPowerProfile(which: 'ac' | 'dc', name: string) {
+    this.profileDropdown = null;
+    if (which === 'ac') this.settings.acProfileName = name;
+    else this.settings.batteryProfileName = name;
+    await this.saveSettings();
+    const shouldApply = this.settings.acDcAutoSwitch && ((which === 'ac') === this.onAc);
+    this.showToast.emit({
+      message: `${which === 'ac' ? 'AC' : 'Battery'} profile set to ${this.profileLabel(name)}`,
+      type: 'success'
+    });
+    if (shouldApply) {
+      try {
+        await invoke('apply_named_profile', { name, rememberForPowerSource: false, source: 'power-source' });
+      } catch (e) {
+        this.showToast.emit({ message: 'Failed to apply profile: ' + e, type: 'error' });
+      }
+    }
+  }
+
+  async onChargeLimitToggle(enabled: boolean) {
+    if (!this.batteryHealth.supported) return;
+    this.batteryHealth.loading = true;
+    try {
+      const status = await invoke<any>('set_battery_health_mode', { enabled });
+      this.batteryHealth = {
+        supported: !!status?.supported,
+        healthMode: !!status?.healthMode,
+        settingName: status?.settingName || this.batteryHealth.settingName,
+        currentValue: status?.currentValue || '',
+        reason: status?.reason || '',
+        loading: false
+      };
+      this.settings.chargeLimitEnabled = this.batteryHealth.healthMode;
+      this.showToast.emit({
+        message: this.batteryHealth.healthMode ? 'Charge limit set to ~80%' : 'Charge limit released (BIOS default)',
+        type: 'success'
+      });
+    } catch (e) {
+      this.batteryHealth.loading = false;
+      this.batteryHealth.healthMode = !enabled;
+      this.showToast.emit({ message: 'Could not change Battery Health Manager: ' + e, type: 'error' });
     }
   }
 

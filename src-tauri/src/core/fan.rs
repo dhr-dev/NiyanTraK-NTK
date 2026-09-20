@@ -61,6 +61,8 @@ pub struct SmartFanConfig {
     pub skin_points: Vec<FanCurvePoint>,      // APU skin temp curve points (up to 10)
     pub use_core_curve: bool,                  // enable core temp as fan input
     pub use_skin_curve: bool,                  // enable skin temp as fan input
+    #[serde(default)]
+    pub use_gpu_temp: bool,                    // couple dGPU core temp into the core curve via max(cpu, gpu)
     // Removed hysteresis_temp per user request as lower markings act as shift down
     // pub hysteresis_temp: f64,
     pub instant_spool_temp: f64,
@@ -91,6 +93,7 @@ impl Default for SmartFanConfig {
             ],
             use_core_curve: true,
             use_skin_curve: false,
+            use_gpu_temp: false,
             // hysteresis_temp: 3.0,
             instant_spool_temp: 85.0,
             average_poll_size: 3,
@@ -144,22 +147,28 @@ pub fn interpolate_fan_level(temp: f64, points: &[FanCurvePoint]) -> u32 {
     selected_level
 }
 
-pub fn process_smart_fan(temp: f64, skin_temp: f64, state: &mut SmartFanState) -> (u32, f64, bool, bool) {
+pub fn process_smart_fan(temp: f64, skin_temp: f64, gpu_temp: f64, state: &mut SmartFanState) -> (u32, f64, bool, bool) {
     if !state.config.enabled {
         return (0, 0.0, false, false);
     }
 
     let use_core = state.config.use_core_curve;
     let use_skin = state.config.use_skin_curve;
+    let gpu_valid = gpu_temp > 20.0 && gpu_temp <= 110.0;
+    let core_input = if state.config.use_gpu_temp && gpu_valid {
+        temp.max(gpu_temp)
+    } else {
+        temp
+    };
 
     // If neither curve is enabled, fall through to safety overrides only
     // (treat as if core curve is the fallback to avoid silent no-op)
     let effective_core = use_core || (!use_core && !use_skin);
 
     // Ignore invalid/glitched core temperature readings (e.g. <= 20°C or > 120°C)
-    if effective_core && (temp <= 20.0 || temp > 120.0) {
+    if effective_core && (core_input <= 20.0 || core_input > 120.0) {
         let last_valid_decision = if state.temp_history.is_empty() {
-            temp
+            core_input
         } else {
             state.temp_history.iter().sum::<f64>() / state.temp_history.len() as f64
         };
@@ -171,25 +180,25 @@ pub fn process_smart_fan(temp: f64, skin_temp: f64, state: &mut SmartFanState) -
     // ── CORE TEMP CURVE (with rolling average + instant spool) ──
     let (core_level, decision_temp, is_instant) = if effective_core {
         // Add temp to rolling queue
-        state.temp_history.push(temp);
+        state.temp_history.push(core_input);
         let poll_size = state.config.average_poll_size.max(1) as usize;
         while state.temp_history.len() > poll_size {
             state.temp_history.remove(0);
         }
         let rolling_avg_temp = if state.temp_history.is_empty() {
-            temp
+            core_input
         } else {
             let sum: f64 = state.temp_history.iter().sum();
             sum / state.temp_history.len() as f64
         };
         // Instant spool check
-        let raw_level = interpolate_fan_level(temp, &state.config.points).clamp(min_lvl, 39);
-        let instant = temp > state.config.instant_spool_temp && raw_level > state.last_applied_level;
-        let decision = if instant { temp } else { rolling_avg_temp };
+        let raw_level = interpolate_fan_level(core_input, &state.config.points).clamp(min_lvl, 39);
+        let instant = core_input > state.config.instant_spool_temp && raw_level > state.last_applied_level;
+        let decision = if instant { core_input } else { rolling_avg_temp };
         let lvl = interpolate_fan_level(decision, &state.config.points).clamp(min_lvl, 39);
         (lvl, decision, instant)
     } else {
-        (min_lvl, temp, false)
+        (min_lvl, core_input, false)
     };
 
     // ── SKIN TEMP CURVE (direct, no rolling average — skin temp is already slow) ──
@@ -203,10 +212,10 @@ pub fn process_smart_fan(temp: f64, skin_temp: f64, state: &mut SmartFanState) -
     let mut target_level = core_level.max(skin_curve_level);
 
     // Safety overrides: force higher fan levels if temperatures get dangerously high
-    if temp >= 95.0 || skin_temp >= 56.0 {
+    if temp >= 95.0 || skin_temp >= 56.0 || gpu_temp >= 90.0 {
         target_level = target_level.max(39);
-    } else if temp >= 90.0 || skin_temp >= 52.0 {
-        target_level = target_level.max(30);
+    } else if temp >= 90.0 || skin_temp >= 52.0 || gpu_temp >= 84.0 {
+        target_level = target_level.max(if gpu_temp >= 84.0 { 34 } else { 30 });
     }
 
     let current_time = std::time::SystemTime::now()

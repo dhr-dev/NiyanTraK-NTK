@@ -17,6 +17,8 @@ import { ProfilesDrawerComponent } from './components/profiles-drawer/profiles-d
 import { BezelStripsComponent } from './components/bezel-strips/bezel-strips.component';
 import { FanControlComponent } from './components/fan-control/fan-control.component';
 import { CPUPowerPanelComponent } from './components/cpu-power-panel/cpu-power-panel.component';
+import { GpuPowerPanelComponent } from './components/gpu-power-panel/gpu-power-panel.component';
+import { GpuService, DEFAULT_GPU_TELEMETRY, GpuTelemetry } from './gpu.service';
 import { StressPanelComponent } from './components/stress-panel/stress-panel.component';
 import { FooterStripComponent } from './components/footer-strip/footer-strip.component';
 import { SettingsPanelComponent } from './components/settings-panel/settings-panel.component';
@@ -40,6 +42,7 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
     BezelStripsComponent,
     FanControlComponent,
     CPUPowerPanelComponent,
+    GpuPowerPanelComponent,
     StressPanelComponent,
     FooterStripComponent,
     SettingsPanelComponent,
@@ -74,7 +77,11 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
           [cpuName]="cpuName"
           [unsavedChanges]="fanCurveDirty"
           [isAboutPage]="activePage === 'about'"
+          [powerOnAc]="powerOnAc"
+          [batteryPercent]="batteryPercent"
+          [powerSourceLabel]="powerSourceLabel"
           (back)="changePage('quick')"
+          (openSettings)="changePage('settings')"
         ></app-top-bar>
 
         <!-- MAIN CONTAINER -->
@@ -188,6 +195,21 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
                     (skinTempLimitChange)="cpuSkinTempLimit = $event; cpuMode = 'custom'; profileName = 'custom'"
                     (apply)="applyCustomTdp()"
                   ></app-cpu-power-panel>
+                  <app-gpu-power-panel
+                    *ngIf="showGpuPanel"
+                    [loading]="isInitializing"
+                    [busy]="isGpuBusy"
+                    [available]="gpuTelemetry.available"
+                    [isHp]="systemInfo?.isHp ?? true"
+                    [telemetry]="gpuTelemetry"
+                    [clockLimitEnabled]="gpuClockLimitEnabled"
+                    [clockLimitMhz]="gpuMaxClockMhz"
+                    [tgpMode]="gpuTgpMode"
+                    (clockLimitEnabledChange)="onGpuClampToggle($event)"
+                    (clockLimitMhzChange)="gpuMaxClockMhz = $event"
+                    (tgpModeChange)="onGpuTgpMode($event)"
+                    (apply)="applyGpuClockLimit()"
+                  ></app-gpu-power-panel>
                 </aside>
               </div>
 
@@ -286,12 +308,13 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
     .viewport::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 9999px; }
 
     /* ─── QUICK PAGE LAYOUT ─── */
-    .page-quick { display: flex; gap: 16px; align-items: stretch; }
+    .page-quick { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
     app-fan-control { flex: 1; display: flex; flex-direction: column; }
 
     /* ─── RIGHT COLUMN ─── */
-    .right-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .right-col app-cpu-power-panel { flex: 1; display: flex; flex-direction: column; }
+    .right-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+    .right-col app-cpu-power-panel,
+    .right-col app-gpu-power-panel { flex: 1; display: flex; flex-direction: column; }
 
     /* ─── TOASTER ─── */
     .toaster {
@@ -338,6 +361,7 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
 })
 export class AppComponent implements OnInit, OnDestroy {
   private ryzenService = inject(RyzenService);
+  private gpuService = inject(GpuService);
   private fanCurveService = inject(FanCurveService);
 
   @ViewChild(FanCurvePanelComponent) fanCurvePanel?: FanCurvePanelComponent;
@@ -351,6 +375,7 @@ export class AppComponent implements OnInit, OnDestroy {
   isRefreshingTelemetry = false;
   isFanBusy = false;
   isPowerBusy = false;
+  isGpuBusy = false;
   isProfilesBusy = false;
 
   // Warnings and Compatibility
@@ -364,6 +389,14 @@ export class AppComponent implements OnInit, OnDestroy {
   profilesOpen = true;
   cpuName = '';
   dgpuBrand = 'UNKNOWN';
+  gpuTelemetry: GpuTelemetry = { ...DEFAULT_GPU_TELEMETRY };
+  powerOnAc = true;
+  batteryPercent = 255;
+  powerSourceLabel = 'Unknown';
+  acDcAutoSwitchEnabled = false;
+  gpuClockLimitEnabled = false;
+  gpuMaxClockMhz = 1425;
+  gpuTgpMode: '' | 'min' | 'med' | 'max' = '';
   isStickyMonitor = true;
 
   // Fan state
@@ -433,8 +466,23 @@ export class AppComponent implements OnInit, OnDestroy {
       apuSkinLimit: limits?.apu_skin_limit ?? 0,
       dgpuSkin: limits?.dgpu_skin_value ?? 0,
       dgpuSkinLimit: limits?.dgpu_skin_limit ?? 0,
+      gpuTemp: this.gpuTelemetry?.temperature_c ?? 0,
+      gpuPower: this.gpuTelemetry?.power_w ?? 0,
+      gpuClock: this.gpuTelemetry?.core_clock_mhz ?? 0,
+      gpuAvailable: this.gpuTelemetry?.available ?? false,
+      powerOnAc: this.powerOnAc,
+      batteryPercent: this.batteryPercent,
+      powerSourceLabel: this.powerSourceLabel,
       activeFanLevel: limits?.smart_fan_active_level ?? 0
     };
+  }
+
+  get showGpuPanel(): boolean {
+    if (this.dgpuBrand === 'NVIDIA') return true;
+    if (this.gpuTelemetry.available) return true;
+    if (this.gpuTelemetry.name?.toUpperCase().includes('NVIDIA')) return true;
+    if (this.gpuTelemetry.message?.toLowerCase().includes('nvidia')) return true;
+    return false;
   }
 
   get statusPillText(): string {
@@ -476,6 +524,9 @@ export class AppComponent implements OnInit, OnDestroy {
   changePage(page: 'quick' | 'stress' | 'settings' | 'fancurve' | 'about') {
     this.activePage = page;
     this.fanCurveDirty = false;
+    if (page === 'quick') {
+      this.applyProfileCurveBindings();
+    }
   }
 
   getFormattedTimestamp(): string {
@@ -636,11 +687,17 @@ export class AppComponent implements OnInit, OnDestroy {
       win.listen('tauri://focus', () => {
         this.onWindowFocusReopen();
       });
+      win.listen<any>('profile_applied', (event) => {
+        this.syncFromAppliedProfile(event.payload, event.payload?.source === 'power-source');
+      });
     } catch (e) {
       console.error('Failed to listen to tauri window events', e);
     }
 
     this.initStatusText = 'Starting Telemetry & Hardware Drivers...';
+    await this.refreshGpuDiscovery();
+    await this.refreshPowerStatus();
+    await this.loadAcDcSettingsFromConfig();
     this.startCpuStatusPolling();
     this.checkStressStatus();
 
@@ -680,6 +737,15 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  async loadAcDcSettingsFromConfig() {
+    try {
+      const config = await invoke<any>('get_app_config');
+      this.acDcAutoSwitchEnabled = config?.acDcAutoSwitch ?? false;
+    } catch (e) {
+      console.error('Failed to load AC/DC settings', e);
+    }
+  }
+
   async loadBackendConfig() {
     try {
       const config = await invoke<any>('get_app_config');
@@ -690,6 +756,11 @@ export class AppComponent implements OnInit, OnDestroy {
         this.cpuSkinTempLimit = config.customSkinTempLimit ?? 56;
         this.fanLevel = config.fanLevel ?? 30;
         this.fanEnabled = config.fanEnabled ?? false;
+        this.gpuClockLimitEnabled = config.gpuClockLimitEnabled ?? false;
+        this.gpuMaxClockMhz = config.gpuMaxClockMhz ?? 1425;
+        this.gpuTgpMode = config.gpuTgpMode || '';
+
+        this.acDcAutoSwitchEnabled = config.acDcAutoSwitch ?? false;
 
         // Find if this is a standard profile to align the cpuMode
         const p = this.profiles.find(item => item.name === this.profileName);
@@ -718,7 +789,10 @@ export class AppComponent implements OnInit, OnDestroy {
         customTempLimit: this.cpuTempLimit,
         customSkinTempLimit: this.cpuSkinTempLimit,
         fanLevel: this.fanLevel,
-        fanEnabled: this.fanEnabled
+        fanEnabled: this.fanEnabled,
+        gpuClockLimitEnabled: this.gpuClockLimitEnabled,
+        gpuMaxClockMhz: this.gpuMaxClockMhz,
+        gpuTgpMode: this.gpuTgpMode
       };
       await invoke('save_app_config', { config: mergedConfig });
     } catch (e) {
@@ -779,8 +853,71 @@ export class AppComponent implements OnInit, OnDestroy {
     this.pollInterval = setInterval(() => { this.pollCpuStatus(); }, 2000);
   }
 
+  private applyGpuFieldsFromPoll(data: any) {
+    if (!data) return;
+    if (data.dgpu_brand !== undefined && data.dgpu_brand !== null) {
+      this.dgpuBrand = data.dgpu_brand;
+    }
+    if (data.gpu) {
+      this.gpuTelemetry = { ...DEFAULT_GPU_TELEMETRY, ...data.gpu };
+      this.gpuService.latestTelemetry = this.gpuTelemetry;
+    }
+    this.applyPowerFieldsFromPoll(data);
+  }
+
+  private applyPowerFieldsFromPoll(data: any) {
+    if (data.on_ac !== undefined && data.on_ac !== null) {
+      this.powerOnAc = !!data.on_ac;
+    }
+    if (data.battery_percent !== undefined && data.battery_percent !== null) {
+      this.batteryPercent = Number(data.battery_percent);
+    }
+    if (data.power_source_label) {
+      this.powerSourceLabel = data.power_source_label;
+    }
+  }
+
+  async refreshPowerStatus() {
+    try {
+      const status = await invoke<{
+        onAc: boolean;
+        batteryPercent: number;
+        sourceLabel?: string;
+      }>('get_power_status');
+      if (status) {
+        this.powerOnAc = !!status.onAc;
+        this.batteryPercent = status.batteryPercent ?? 255;
+        if (status.sourceLabel) {
+          this.powerSourceLabel = status.sourceLabel;
+        } else {
+          this.powerSourceLabel = this.powerOnAc ? 'AC' : 'Battery';
+        }
+      }
+    } catch (e) {
+      console.error('get_power_status failed', e);
+    }
+  }
+
+  async refreshGpuDiscovery() {
+    try {
+      const telemetry = await this.gpuService.getTelemetry();
+      this.gpuTelemetry = { ...DEFAULT_GPU_TELEMETRY, ...telemetry };
+    } catch (e) {
+      console.error('GPU discovery failed', e);
+    }
+    try {
+      const res = await this.ryzenService.getStatus();
+      if (res.data) {
+        this.applyGpuFieldsFromPoll(res.data);
+      }
+    } catch (e) {
+      console.error('GPU brand probe via get_cpu_status failed', e);
+    }
+  }
+
   async pollCpuStatus() {
     const res = await this.ryzenService.getStatus();
+    this.applyGpuFieldsFromPoll(res.data);
     if (res.success && res.data) {
       this.cpuLimits = res.data;
       this.cpuErrorMsg = '';
@@ -790,9 +927,6 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       if (res.data.cpu_name !== undefined && res.data.cpu_name !== null) {
         this.cpuName = res.data.cpu_name;
-      }
-      if (res.data.dgpu_brand !== undefined && res.data.dgpu_brand !== null) {
-        this.dgpuBrand = res.data.dgpu_brand;
       }
       // Update peak values from real-time sensors with explicit null guards
       if (this.cpuLimits.fast_value !== undefined && this.cpuLimits.fast_value !== null && this.cpuLimits.fast_value > this.peakFastPpt) {
@@ -870,6 +1004,62 @@ export class AppComponent implements OnInit, OnDestroy {
       }
     } finally {
       this.isPowerBusy = false;
+    }
+  }
+
+  async onGpuClampToggle(enabled: boolean) {
+    this.gpuClockLimitEnabled = enabled;
+    await this.applyGpuClockLimit();
+  }
+
+  async applyGpuClockLimit() {
+    if (!this.gpuTelemetry.available && this.dgpuBrand !== 'NVIDIA') {
+      this.showToast('NVIDIA GPU not available.', 'error');
+      return;
+    }
+
+    this.isGpuBusy = true;
+    try {
+      if (this.gpuMaxClockMhz < 1100) this.gpuMaxClockMhz = 1100;
+      if (this.gpuMaxClockMhz > 1800) this.gpuMaxClockMhz = 1800;
+
+      const res = this.gpuClockLimitEnabled
+        ? await this.gpuService.setClockLimit(this.gpuMaxClockMhz)
+        : await this.gpuService.resetClockLimit();
+
+      if (res.success) {
+        if (res.data) this.gpuTelemetry = res.data;
+        this.showToast(
+          this.gpuClockLimitEnabled
+            ? `GPU clock clamped to ${this.gpuMaxClockMhz} MHz`
+            : 'GPU clock clamp reset to stock boost',
+          'success'
+        );
+        await this.saveActiveProfileConfig();
+        this.pollCpuStatus();
+      } else {
+        this.showToast(res.message || 'Failed to update GPU clock clamp.', 'error');
+      }
+    } finally {
+      this.isGpuBusy = false;
+    }
+  }
+
+  async onGpuTgpMode(mode: 'min' | 'med' | 'max') {
+    this.gpuTgpMode = mode;
+    this.isGpuBusy = true;
+    try {
+      const res = await this.gpuService.setTgpMode(mode);
+      if (res.success) {
+        if (res.data) this.gpuTelemetry = res.data;
+        const label = mode === 'min' ? 'Min (Base TGP)' : mode === 'med' ? 'Med (cTGP)' : 'Max (Dynamic Boost)';
+        this.showToast(`GPU TGP → ${label}`, 'success');
+        await this.saveActiveProfileConfig();
+      } else {
+        this.showToast(res.message || 'Failed to set GPU TGP mode.', 'error');
+      }
+    } finally {
+      this.isGpuBusy = false;
     }
   }
 
@@ -987,6 +1177,7 @@ export class AppComponent implements OnInit, OnDestroy {
           this.profiles.push(p);
         }
       }
+      await this.applyProfileCurveBindings();
     } catch (err) {
       console.error('Failed to load custom presets', err);
     }
@@ -1089,6 +1280,37 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
+  async applyProfileCurveBindings() {
+    try {
+      const config = await invoke<any>('get_app_config');
+      const bindings = config?.profileFanBindings || {};
+      for (const p of this.profiles) {
+        const b = bindings[p.name] || {};
+        p.coreCurve = b.coreCurve || '';
+        p.skinCurve = b.skinCurve || '';
+      }
+    } catch (e) {
+      console.error('Failed to load profile fan-curve bindings', e);
+    }
+  }
+
+  syncFromAppliedProfile(applied: any, toast = false) {
+    if (!applied?.name) return;
+    this.profileName = applied.name;
+    this.cpuTdp = applied.powerLimit ?? this.cpuTdp;
+    this.cpuTempLimit = applied.tempLimit ?? this.cpuTempLimit;
+    this.cpuSkinTempLimit = applied.skinTempLimit ?? this.cpuSkinTempLimit;
+    this.fanLevel = applied.fanLevel ?? this.fanLevel;
+    this.fanEnabled = applied.fanEnabled ?? this.fanEnabled;
+    const p = this.profiles.find(item => item.name === applied.name);
+    this.cpuMode = (p?.isCustom ? 'custom' : (p?.name || 'custom')) as any;
+    this.fanCurveService.loadFromStorage();
+    if (toast) {
+      const src = applied.onAc ? 'AC' : 'battery';
+      this.showToast(`Switched to '${applied.label || applied.name}' (${src})`, 'success');
+    }
+  }
+
   async onSelectProfile(profileName: string) {
     this.isProfilesBusy = true;
     try {
@@ -1102,44 +1324,20 @@ export class AppComponent implements OnInit, OnDestroy {
 
       const p = this.profiles.find(item => item.name === profileName);
       if (p) {
-        this.profileName = p.name;
-        this.cpuTdp = p.powerLimit;
-        this.fanLevel = p.fanLevel;
-
-        if (p.tempLimit !== undefined && p.tempLimit !== null) {
-          this.cpuTempLimit = p.tempLimit;
-        } else {
-          if (p.name === 'performance' || p.name === 'extreme') {
-            this.cpuTempLimit = 90;
-          } else if (p.name === 'table' || p.name === 'laptop') {
-            this.cpuTempLimit = 80;
-          } else {
-            this.cpuTempLimit = 70;
-          }
+        try {
+          const applied = await invoke<any>('apply_named_profile', {
+            name: p.name,
+            rememberForPowerSource: true,
+            source: 'user'
+          });
+          this.syncFromAppliedProfile(applied, false);
+          const curveNote = applied.coreCurve || applied.skinCurve
+            ? ` · curves ${[applied.coreCurve, applied.skinCurve].filter(Boolean).join(' / ')}`
+            : '';
+          this.showToast(`Profile '${applied.label || p.label}' applied (${applied.powerLimit}W)${curveNote}`, 'success');
+        } catch (err) {
+          this.showToast(`Failed to apply profile: ${err}`, 'error');
         }
-
-        if (p.skinTempLimit !== undefined && p.skinTempLimit !== null) {
-          this.cpuSkinTempLimit = p.skinTempLimit;
-        }
-
-        this.cpuMode = (p.isCustom ? 'custom' : p.name) as any;
-
-        const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit, this.cpuSkinTempLimit);
-        if (res.success) {
-          this.showToast(`Profile '${p.label}' applied (TDP: ${this.cpuTdp}W, Temp: ${this.cpuTempLimit}°C, Skin: ${this.cpuSkinTempLimit}°C)`, 'success');
-        } else {
-          this.showToast(res.message || 'Failed to apply profile TDP.', 'error');
-        }
-
-        if (p.fan === 'manual' && p.fanLevel) {
-          this.fanEnabled = true;
-          await this.applyFan();
-        } else if (p.fan === 'auto') {
-          this.fanEnabled = false;
-          await this.applyFan();
-        }
-
-        await this.saveActiveProfileConfig();
       }
     } finally {
       this.isProfilesBusy = false;

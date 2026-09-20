@@ -1,8 +1,28 @@
 # NVIDIA GPU Control & Thermal Limiting Architecture Plan
 
-> [!WARNING]
-> **STATUS: NOT COMPLETED / IN PLANNING (TODO)**  
-> This feature is currently in the planning and proposal stage. No code implementation or binary modifications have been applied yet.
+> [!NOTE]
+> **STATUS: IMPLEMENTING (plan verified against the live codebase)**  
+> Gemini's original draft is directionally correct (clock clamp + HP TGP + fan coupling), but several details were wrong for this repo. Implementation follows the corrected architecture below.
+
+### Plan Review (corrections vs original draft)
+
+| Original claim | Actual codebase | What we implement |
+|---|---|---|
+| `fan.rs` only uses CPU + APU skin | True. Dual independent curves already exist with `MAX(core_level, skin_level)`. | Do **not** add a third GPU curve editor. Add `use_gpu_temp` so the **existing core curve** evaluates `max(CPU core, GPU core)`. |
+| Put `gpu_temp` on `SmartFanConfig` / `SmartFanState` | Those structs are persisted config, not live telemetry. | Pass `gpu_temp` into `process_smart_fan(...)` as a call argument (same pattern as CPU/skin). |
+| Detect GPU via `where.exe nvidia-smi` | `get_dgpu_brand()` already scans the display-adapter registry. | Reuse brand detection, then resolve `nvidia-smi` (System32 / NVSMI / `where`) and **do not cache misses** so logon retry works. |
+| `-lgc <min>,<max>` with UI min+max | Clamping min=max (e.g. 1425,1425) prevents idle downclock and raises idle power. | Clamp **max only**. Min is the hardware P-state floor (`clocks.min.graphics`, fallback 210 MHz). |
+| Separate RxJS/Signal GPU poller | App already polls `get_cpu_status` every 2s. | Piggyback NVIDIA telemetry on that poll. Dedicated IPC still exists for set/reset/TGP. |
+| Reset clocks on every app exit (`-rgc`) | Users expect persisted thermal protection; `-lgc` already dies on reboot/driver reset. | Reapply on boot/fast-init + 10s driver-ready retry. Reset on **disable** and **uninstall** (NSIS), not on every Exit. |
+| New built-in "Cool Gaming" preset (26W / 1425 MHz) | Executor only knows battery/laptop/table/performance/extreme. | Default clamp sweet spot is 1425 MHz on the GPU card. Do not add a new standard profile in this pass. |
+| Stuff controls into `cpu-power-panel` | CPU card is already TDP + core + skin. | Dedicated `gpu-power-panel` stacked in the right column. |
+| TGP always applied | Non-HP machines must not call Omen WMI. Unset TGP should not override Omen Hub. | TGP only on HP. Empty `gpuTgpMode` means "don't touch EC". |
+
+### Safety corrections kept from the plan
+- Graceful disable when nvidia-smi / NVIDIA is missing.
+- GPU ≥ 84°C forces fan level 34; GPU ≥ 90°C forces 39.
+- Clock slider range 1100–1800 MHz, default 1425 MHz.
+- Fast-init reapplies a saved clamp before WebView comes up.
 
 ---
 

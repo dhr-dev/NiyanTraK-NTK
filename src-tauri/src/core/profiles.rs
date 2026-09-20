@@ -1,10 +1,12 @@
 #[derive(Debug)]
+#[allow(dead_code)]
 pub struct Profile {
     pub name: &'static str,
     pub power_limit_w: u32,
     pub fan_mode: &'static str,
 }
 
+#[allow(dead_code)]
 pub fn get_profile(name: &str) -> Option<Profile> {
     match name {
 

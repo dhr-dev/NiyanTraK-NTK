@@ -12,6 +12,7 @@ export interface SmartFanConfig {
   skin_points: FanCurvePoint[];
   use_core_curve: boolean;
   use_skin_curve: boolean;
+  use_gpu_temp: boolean;
   instant_spool_temp: number;
   average_poll_size: number;
   cooldown_secs: number;
@@ -39,6 +40,20 @@ export interface RyzenAdjResponse {
     dgpu_brand?: string;
     cpu_name?: string;
     is_intel?: boolean;
+    gpu?: {
+      available?: boolean;
+      name?: string;
+      temperature_c?: number;
+      hotspot_c?: number | null;
+      power_w?: number;
+      core_clock_mhz?: number;
+      memory_clock_mhz?: number;
+      gpu_util_pct?: number;
+      mem_util_pct?: number;
+      clock_locked?: boolean;
+      locked_max_mhz?: number | null;
+      message?: string;
+    };
     stdout?: string;
     stderr?: string;
     smart_fan_enabled?: boolean;
