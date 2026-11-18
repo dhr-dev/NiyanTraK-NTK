@@ -1,6 +1,7 @@
 mod core;
 
-use crate::core::fan::{apply_fan_mode, SmartFanState, SmartFanConfig, process_smart_fan};
+use crate::core::fan::{apply_fan_mode, SmartFanState, SmartFanConfig};
+use crate::core::fan_loop::{self, TelemetrySnapshot};
 use crate::core::gpu::{self, GpuCommandResponse, GpuTelemetry};
 use crate::core::profile_apply::{AppliedProfile, ProfileFanBinding};
 use core::ryzen_adj::{RyzenAdjResponse, set_performance_mode, set_balanced_mode, set_silent_mode, set_custom_limits, get_cpu_status as query_cpu_status};
@@ -20,6 +21,8 @@ pub struct AppState {
     pub minimize_to_tray: AtomicBool,
     pub smart_fan: Mutex<SmartFanState>,
     pub export_on_shutdown: AtomicBool,
+    /// Latest snapshot from the background fan-control loop (served to UI polls).
+    pub telemetry: Mutex<Option<TelemetrySnapshot>>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -182,8 +185,8 @@ pub fn apply_boot_hardware_limits(config: &mut AppConfig) {
                 config.fan_level = applied.fan_level;
                 config.fan_enabled = applied.fan_enabled;
                 println!(
-                    "[Fast-Init] Profile '{}' applied ({}W, curve={}/{})",
-                    applied.name, applied.power_limit, applied.core_curve, applied.skin_curve
+                    "[Fast-Init] Profile '{}' applied ({}W, curves core={} skin={} power={})",
+                    applied.name, applied.power_limit, applied.core_curve, applied.skin_curve, applied.power_curve
                 );
             }
             Err(e) => {
@@ -271,7 +274,7 @@ fn apply_named_profile_internal(
 
     if let Ok(mut sf) = state.smart_fan.lock() {
         sf.config = smart;
-        sf.temp_history.clear();
+        sf.reset_runtime();
         sf.last_applied_level = applied.fan_level;
     }
     save_config_internal(app, &config)?;
@@ -412,7 +415,7 @@ fn set_fan_mode(state: tauri::State<'_, AppState>, mode: String) -> String {
     if let Ok(mut smart_fan) = state.smart_fan.lock() {
         if smart_fan.config.enabled {
             smart_fan.config.enabled = false;
-            smart_fan.temp_history.clear();
+            smart_fan.reset_runtime();
         }
         smart_fan.last_applied_level = parsed_level;
     }
@@ -424,7 +427,7 @@ fn set_smart_fan_config(state: tauri::State<'_, AppState>, config: SmartFanConfi
     let mut smart_fan = state.smart_fan.lock().map_err(|e| e.to_string())?;
     if !config.enabled && smart_fan.config.enabled {
         smart_fan.last_applied_level = 0;
-        smart_fan.temp_history.clear();
+        smart_fan.reset_runtime();
     }
     smart_fan.config = config;
     Ok(())
@@ -530,85 +533,72 @@ fn apply_gpu_fan_safety(temp_val: f64, skin_val: f64, gpu_temp: f64, current_lev
 
 #[tauri::command]
 fn get_cpu_status(state: tauri::State<'_, AppState>) -> RyzenAdjResponse {
-    let gpu = gpu::get_gpu_telemetry();
-    let gpu_temp = if gpu.available { gpu.temperature_c } else { 0.0 };
-    let mut res = query_cpu_status();
+    // Serve the background fan loop's snapshot while fresh; it already paid for the
+    // RyzenAdj / nvidia-smi spawns. Fall back to a live query when the loop is idle
+    // (HP auto) or hasn't produced a sample yet. Fan control never runs here.
+    let cached = state
+        .telemetry
+        .lock()
+        .ok()
+        .and_then(|c| c.clone())
+        .filter(|snap| snap.at.elapsed() < fan_loop::CACHE_MAX_AGE);
+
+    let (mut res, gpu, fan) = match cached {
+        Some(snap) => (snap.cpu, snap.gpu, Some(snap.fan)),
+        None => (query_cpu_status(), gpu::get_gpu_telemetry(), None),
+    };
+    let fan = fan.unwrap_or_else(|| {
+        let (enabled, level) = state
+            .smart_fan
+            .lock()
+            .map(|sf| (sf.config.enabled, sf.last_applied_level))
+            .unwrap_or((false, 0));
+        fan_loop::FanStatus { smart_enabled: enabled, active_level: level, source: "core", ..Default::default() }
+    });
+
     attach_gpu_telemetry(&mut res.data, &gpu);
 
     // GPU telemetry must be available even when RyzenAdj status fails (e.g. not elevated).
     if res.data.is_none() {
         res.data = Some(serde_json::json!({}));
     }
-    if let Some(data) = res.data.as_mut() {
-        if let Some(obj) = data.as_object_mut() {
-            if !obj.contains_key("dgpu_brand") {
-                obj.insert(
-                    "dgpu_brand".to_string(),
-                    serde_json::Value::String(crate::core::ryzen_adj::get_dgpu_brand().to_string()),
-                );
-            }
-            let ps = core::power::get_power_status();
-            obj.insert("on_ac".to_string(), serde_json::Value::Bool(ps.on_ac));
+    if let Some(obj) = res.data.as_mut().and_then(|d| d.as_object_mut()) {
+        if !obj.contains_key("dgpu_brand") {
             obj.insert(
-                "battery_percent".to_string(),
-                serde_json::Value::Number(serde_json::Number::from(ps.battery_percent)),
-            );
-            obj.insert(
-                "power_source_label".to_string(),
-                serde_json::Value::String(ps.source_label.clone()),
+                "dgpu_brand".to_string(),
+                serde_json::Value::String(crate::core::ryzen_adj::get_dgpu_brand().to_string()),
             );
         }
-    }
+        let ps = core::power::get_power_status();
+        obj.insert("on_ac".to_string(), serde_json::Value::Bool(ps.on_ac));
+        obj.insert(
+            "battery_percent".to_string(),
+            serde_json::Value::Number(serde_json::Number::from(ps.battery_percent)),
+        );
+        obj.insert(
+            "power_source_label".to_string(),
+            serde_json::Value::String(ps.source_label.clone()),
+        );
 
-    if let Some(ref mut data) = res.data {
-        if let Some(obj) = data.as_object_mut() {
-            let mut active_level = 0;
-            let mut is_enabled = false;
-            let mut decision_temp = 0.0;
-            let mut is_instant = false;
-
-            if let Ok(mut smart_fan) = state.smart_fan.lock() {
-                is_enabled = smart_fan.config.enabled;
-                let temp_val = obj.get("tctl_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                let skin_val = obj.get("apu_skin_value").and_then(|v| v.as_f64()).unwrap_or(0.0);
-
-                if is_enabled {
-                    let (applied_level, d_temp, was_instant, _changed) =
-                        process_smart_fan(temp_val, skin_val, gpu_temp, &mut *smart_fan);
-                    active_level = applied_level;
-                    decision_temp = d_temp;
-                    is_instant = was_instant;
-                } else {
-                    let manual_level = smart_fan.last_applied_level;
-                    if manual_level > 0 {
-                        let (target_level, override_applied) =
-                            apply_gpu_fan_safety(temp_val, skin_val, gpu_temp, manual_level);
-                        if override_applied && target_level != manual_level {
-                            let padded = format!("{:02}", target_level);
-                            apply_fan_mode(&format!("{}:{}", padded, padded));
-                        }
-                        active_level = target_level;
-                    } else {
-                        active_level = 0;
-                    }
-                }
-            }
-
-            obj.insert("on_ac".to_string(), serde_json::Value::Bool(core::power::is_on_ac()));
-            obj.insert("smart_fan_enabled".to_string(), serde_json::Value::Bool(is_enabled));
+        let f64_val = |v: f64| {
+            serde_json::Value::Number(serde_json::Number::from_f64(v).unwrap_or(serde_json::Number::from(0)))
+        };
+        obj.insert("smart_fan_enabled".to_string(), serde_json::Value::Bool(fan.smart_enabled));
+        obj.insert(
+            "smart_fan_active_level".to_string(),
+            serde_json::Value::Number(serde_json::Number::from(fan.active_level)),
+        );
+        obj.insert("smart_fan_source".to_string(), serde_json::Value::String(fan.source.to_string()));
+        if fan.smart_enabled {
+            obj.insert("smart_fan_decision_temp".to_string(), f64_val(fan.decision_temp));
+            obj.insert("smart_fan_is_instant".to_string(), serde_json::Value::Bool(fan.is_instant));
+            obj.insert("smart_fan_power_watts".to_string(), f64_val(fan.power_watts));
+            obj.insert("smart_fan_power_avg_watts".to_string(), f64_val(fan.power_avg_watts));
+            obj.insert("smart_fan_power_instant".to_string(), serde_json::Value::Bool(fan.power_instant));
             obj.insert(
-                "smart_fan_active_level".to_string(),
-                serde_json::Value::Number(serde_json::Number::from(active_level)),
+                "smart_fan_power_level".to_string(),
+                serde_json::Value::Number(serde_json::Number::from(fan.power_level)),
             );
-            if is_enabled {
-                obj.insert(
-                    "smart_fan_decision_temp".to_string(),
-                    serde_json::Value::Number(
-                        serde_json::Number::from_f64(decision_temp).unwrap_or(serde_json::Number::from(0)),
-                    ),
-                );
-                obj.insert("smart_fan_is_instant".to_string(), serde_json::Value::Bool(is_instant));
-            }
         }
     }
     res
@@ -861,6 +851,7 @@ pub fn run() {
             let _ = save_config_internal(app.app_handle(), &config);
 
             spawn_power_source_watcher(app.handle().clone());
+            fan_loop::spawn(app.handle().clone());
 
             // NVIDIA driver may not be ready at logon; retry GPU limits after a short delay.
             let gpu_enabled = config.gpu_clock_limit_enabled;

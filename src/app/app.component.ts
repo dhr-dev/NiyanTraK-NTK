@@ -1428,6 +1428,7 @@ export class AppComponent implements OnInit, OnDestroy {
         const b = bindings[p.name] || {};
         p.coreCurve = b.coreCurve || '';
         p.skinCurve = b.skinCurve || '';
+        p.powerCurve = b.powerCurve || '';
       }
     } catch (e) {
       console.error('Failed to load profile fan-curve bindings', e);
@@ -1475,9 +1476,8 @@ export class AppComponent implements OnInit, OnDestroy {
             source: 'user'
           });
           this.syncFromAppliedProfile(applied, false);
-          const curveNote = applied.coreCurve || applied.skinCurve
-            ? ` · curves ${[applied.coreCurve, applied.skinCurve].filter(Boolean).join(' / ')}`
-            : '';
+          const boundCurves = [applied.coreCurve, applied.skinCurve, applied.powerCurve].filter(Boolean);
+          const curveNote = boundCurves.length ? ` · curves ${boundCurves.join(' / ')}` : '';
           this.showToast(`Profile '${applied.label || p.label}' applied (${applied.powerLimit}W)${curveNote}`, 'success');
         } catch (err) {
           this.showToast(`Failed to apply profile: ${err}`, 'error');

@@ -17,6 +17,13 @@ export interface SmartFanConfig {
   average_poll_size: number;
   cooldown_secs: number;
   advanced: boolean;
+  /** Power-lead curve: CPU package watts → fan level. Points reuse `temp` as watts. */
+  use_power_curve: boolean;
+  power_points: FanCurvePoint[];
+  /** Averaging window (s) for the general wattage trend. */
+  power_avg_secs: number;
+  /** Raw watts that bypass the average and spool immediately. */
+  power_instant_watts: number;
 }
 
 export interface RyzenAdjResponse {
@@ -59,6 +66,13 @@ export interface RyzenAdjResponse {
     smart_fan_enabled?: boolean;
     smart_fan_active_level?: number;
     smart_fan_decision_temp?: number;
+    smart_fan_is_instant?: boolean;
+    /** Input that set the fan level: core | skin | power | safety | manual */
+    smart_fan_source?: string;
+    smart_fan_power_watts?: number;
+    smart_fan_power_avg_watts?: number;
+    smart_fan_power_instant?: boolean;
+    smart_fan_power_level?: number;
   };
 }
 

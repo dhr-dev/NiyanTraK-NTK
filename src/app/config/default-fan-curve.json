@@ -15,6 +15,14 @@
     { "temp": 50, "level": 33 },
     { "temp": 52, "level": 39 }
   ],
+  "default_power_points": [
+    { "temp": 10, "level": 8  },
+    { "temp": 20, "level": 14 },
+    { "temp": 30, "level": 20 },
+    { "temp": 35, "level": 32 },
+    { "temp": 40, "level": 34 },
+    { "temp": 50, "level": 39 }
+  ],
   "default_params": {
     "enabled": false,
     "use_core_curve": true,
@@ -23,6 +31,9 @@
     "instant_spool_temp": 85,
     "average_poll_size": 3,
     "cooldown_secs": 10,
-    "advanced": false
+    "advanced": false,
+    "use_power_curve": true,
+    "power_avg_secs": 10,
+    "power_instant_watts": 40
   }
 }

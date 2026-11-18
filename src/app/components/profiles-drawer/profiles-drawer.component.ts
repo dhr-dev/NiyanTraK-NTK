@@ -334,7 +334,7 @@ export class ProfilesDrawerComponent {
   }
 
   curveSpec(p: any): string {
-    const parts = [p.coreCurve, p.skinCurve].filter((v: string) => !!v);
+    const parts = [p.coreCurve, p.skinCurve, p.powerCurve].filter((v: string) => !!v);
     if (parts.length) return parts.join(' + ');
     return p.fanLabel || 'Fan';
   }

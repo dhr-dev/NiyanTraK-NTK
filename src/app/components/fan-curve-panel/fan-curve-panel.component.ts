@@ -1,7 +1,7 @@
 import { Component, OnInit, OnDestroy, DoCheck, inject, ElementRef, ViewChild, Output, EventEmitter, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { FanCurveService, SavedCurveSlot } from '../../fan-curve.service';
+import { FanCurveService, SavedCurveSlot, CurveType, CURVE_LIMITS, PARAM_LIMITS, toFiniteNumber } from '../../fan-curve.service';
 import { RyzenService, FanCurvePoint } from '../../ryzen.service';
 import { invoke } from '@tauri-apps/api/core';
 import DEFAULT_PROFILES from '../../config/presets.json';
@@ -18,7 +18,7 @@ import { ActionOverlayService } from '../../action-overlay.service';
       <div class="card-header">
         <div class="header-left">
           <h2 class="section-title">Smart Auto Fan Curve</h2>
-          <span class="source-or-badge" *ngIf="config.use_core_curve && config.use_skin_curve">DUAL AUTO (MAX DECIDER)</span>
+          <span class="source-or-badge" *ngIf="activeSourceNames.length > 1" title="Each active curve picks a fan level every second; the highest one wins.">MAX OF {{ activeSourceNames.join(' · ') }}</span>
           <span class="source-or-badge gpu-badge" *ngIf="config.use_gpu_temp">GPU COUPLED</span>
         </div>
         <div class="header-actions">
@@ -139,7 +139,7 @@ import { ActionOverlayService } from '../../action-overlay.service';
               <path [attr.d]="coreLinePath" fill="none" stroke="url(#core-curve-grad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
 
               <!-- Core control points -->
-              <g *ngFor="let pt of config.points; let i = index" class="point-handle"
+              <g *ngFor="let pt of config.points; let i = index; trackBy: trackByIndex" class="point-handle"
                 (mousedown)="startCoreDrag($event, i)"
                 (dblclick)="onCorePointDoubleClick($event, i)"
                 (contextmenu)="onCorePointRightClick($event, i)"
@@ -294,7 +294,7 @@ import { ActionOverlayService } from '../../action-overlay.service';
               <path [attr.d]="skinLinePath" fill="none" stroke="url(#skin-curve-grad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
 
               <!-- Skin control points -->
-              <g *ngFor="let pt of config.skin_points; let i = index" class="point-handle skin-handle"
+              <g *ngFor="let pt of config.skin_points; let i = index; trackBy: trackByIndex" class="point-handle skin-handle"
                 (mousedown)="startSkinDrag($event, i)"
                 (dblclick)="onSkinPointDoubleClick($event, i)"
                 (contextmenu)="onSkinPointRightClick($event, i)"
@@ -340,6 +340,229 @@ import { ActionOverlayService } from '../../action-overlay.service';
 
       </div><!-- /dual-graph-row -->
 
+      <!-- ── POWER ROW: CPU wattage curve + its settings ── -->
+      <div class="dual-graph-row power-row">
+
+        <!-- CPU POWER CURVE GRAPH -->
+        <div class="graph-col" [class.graph-col--inactive]="!config.use_power_curve">
+          <div class="graph-col-header">
+            <div class="graph-col-left">
+              <label class="source-label source-label--power" [class.source-label--active]="config.use_power_curve">
+                <input type="checkbox" [(ngModel)]="config.use_power_curve" class="native-checkbox" />
+                <span class="graph-col-title graph-col-title--power">⚡ CPU POWER CURVE</span>
+              </label>
+              <span class="axis-range">5W – 60W</span>
+            </div>
+            <!-- Saved Power Curves -->
+            <div class="saved-curves-row">
+              <span class="saved-lbl">Presets:</span>
+              <div class="saved-curves-slots">
+                <div *ngFor="let slot of fanCurveService.savedCurves.power" class="curve-slot">
+                  <button class="slot-load-btn slot-load-btn--power" (click)="loadPowerCurve(slot)" [title]="'Load: ' + slot.name">{{ slot.name }}</button>
+                  <button class="slot-del-btn" (click)="deletePowerCurve(slot.name)" title="Delete">×</button>
+                </div>
+                <div class="slot-save-wrap" *ngIf="fanCurveService.savedCurves.power.length < 4">
+                  <ng-container *ngIf="!showPowerSaveInput">
+                    <button class="slot-save-btn slot-save-btn--power" (click)="showPowerSaveInput = true">+ Save</button>
+                  </ng-container>
+                  <ng-container *ngIf="showPowerSaveInput">
+                    <input class="slot-name-input slot-name-input--power" [(ngModel)]="newCurveNamePower" placeholder="Name..."
+                      (keydown.enter)="savePowerCurve()" (keydown.escape)="showPowerSaveInput = false" autofocus />
+                    <button class="slot-save-btn slot-save-btn--power slot-save-btn--confirm" (click)="savePowerCurve()">✓</button>
+                    <button class="slot-del-btn" (click)="showPowerSaveInput = false; newCurveNamePower = ''">×</button>
+                  </ng-container>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="curve-bind-row">
+            <span class="saved-lbl">Bind power graph to profile:</span>
+            <div class="custom-select-container bind-select-container bind-select-container--power" [class.is-open]="powerDropdownOpen" [class.is-disabled]="!activePowerSlotName" (click)="$event.stopPropagation()">
+              <div class="custom-select-trigger custom-select-trigger--power" [class.active]="powerDropdownOpen" [class.disabled]="!activePowerSlotName" (click)="togglePowerDropdown($event)">
+                <span>{{ getProfileLabel(powerBoundProfile) }}</span>
+                <svg class="custom-select-arrow" [class.open]="powerDropdownOpen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <div class="custom-select-dropdown custom-select-dropdown--power" *ngIf="powerDropdownOpen">
+                <div class="custom-select-option"
+                     [class.selected]="!powerBoundProfile"
+                     (click)="selectPowerBound('')">
+                  None
+                </div>
+                <div class="custom-select-option"
+                     *ngFor="let p of profileOptions"
+                     [class.selected]="powerBoundProfile === p.name"
+                     (click)="selectPowerBound(p.name)">
+                  {{ p.label }}
+                </div>
+              </div>
+            </div>
+            <span class="bind-hint" *ngIf="!activePowerSlotName">Save or load a named graph first</span>
+            <span class="bind-hint bind-hint--ok power-hint--ok" *ngIf="activePowerSlotName">Active: {{ activePowerSlotName }}</span>
+          </div>
+
+          <div class="graph-container graph-container--power">
+            <svg #powerSvgEl class="curve-svg" viewBox="0 0 500 230"
+              (mousemove)="onPowerDrag($event)"
+              (mouseup)="endDrag()"
+              (mouseleave)="endDrag()"
+              (dblclick)="onPowerSvgDoubleClick($event)">
+              <defs>
+                <linearGradient id="power-area-grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.25"/>
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.00"/>
+                </linearGradient>
+                <linearGradient id="power-curve-grad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#fbbf24"/>
+                  <stop offset="55%" stop-color="#f97316"/>
+                  <stop offset="100%" stop-color="#ef4444"/>
+                </linearGradient>
+                <radialGradient id="power-point-glow">
+                  <stop offset="0%" stop-color="#fff" stop-opacity="1"/>
+                  <stop offset="40%" stop-color="#f59e0b" stop-opacity="0.8"/>
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+
+              <!-- Instant-spool zone: readings at or right of the red line spool at once -->
+              <rect [attr.x]="instantX" y="15" [attr.width]="instantZoneWidth" height="185" fill="rgba(239, 68, 68, 0.06)" />
+
+              <!-- Horizontal RPM grid (shared Y scale) -->
+              <line *ngFor="let grid of yGridLines" x1="48" [attr.y1]="grid.y" x2="480" [attr.y2]="grid.y" stroke="rgba(255,255,255,0.08)" stroke-dasharray="3 3" />
+              <text *ngFor="let grid of yGridLines" x="43" [attr.y]="grid.y + 3.5" class="grid-text text-right" [class.grid-text--peak]="grid.label === '5700'">{{ grid.label }}</text>
+
+              <!-- Vertical watt grid -->
+              <line *ngFor="let grid of powerXGridLines" [attr.x1]="grid.x" y1="15" [attr.x2]="grid.x" y2="200" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />
+              <text *ngFor="let grid of powerXGridLines" [attr.x]="grid.x" y="216" class="grid-text text-center">{{ grid.label }}W</text>
+
+              <!-- Area + line -->
+              <path [attr.d]="powerAreaPath" fill="url(#power-area-grad)" />
+              <path [attr.d]="powerLinePath" fill="none" stroke="url(#power-curve-grad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+
+              <!-- Instant-spool threshold (drag sideways) -->
+              <g class="instant-handle" [class.instant-handle--active]="powerInstant"
+                (mousedown)="startInstantDrag($event)" (dblclick)="$event.stopPropagation()">
+                <title>Drag to set the instant-spool wattage</title>
+                <line [attr.x1]="instantX" y1="15" [attr.x2]="instantX" y2="200" stroke="transparent" stroke-width="14" />
+                <line [attr.x1]="instantX" y1="15" [attr.x2]="instantX" y2="200" stroke="#ef4444" stroke-width="1.8" stroke-dasharray="5 4" class="instant-line" />
+                <rect [attr.x]="instantX - 5" y="96" width="10" height="26" rx="3" fill="#ef4444" stroke="#0f172a" stroke-width="1.5" />
+                <line [attr.x1]="instantX - 1.5" y1="102" [attr.x2]="instantX - 1.5" y2="116" stroke="#fee2e2" stroke-width="1" />
+                <line [attr.x1]="instantX + 1.5" y1="102" [attr.x2]="instantX + 1.5" y2="116" stroke="#fee2e2" stroke-width="1" />
+                <rect [attr.x]="instantLabelX" y="178" width="96" height="18" rx="4" fill="rgba(15, 23, 42, 0.95)" stroke="rgba(239, 68, 68, 0.8)" stroke-width="1.1" />
+                <text [attr.x]="instantLabelX + 48" y="191" fill="#f87171" font-size="10" font-weight="800" text-anchor="middle" font-family="inherit">
+                  {{ powerInstant ? '⚡ INSTANT HOLD' : '⚡ INSTANT ≥' + config.power_instant_watts + 'W' }}
+                </text>
+              </g>
+
+              <!-- Power control points -->
+              <g *ngFor="let pt of config.power_points; let i = index; trackBy: trackByIndex" class="point-handle power-handle"
+                (mousedown)="startPowerDrag($event, i)"
+                (dblclick)="onPowerPointDoubleClick($event, i)"
+                (contextmenu)="onPowerPointRightClick($event, i)"
+                (mouseenter)="hoveredPowerIndex = i"
+                (mouseleave)="hoveredPowerIndex = null">
+                <circle [attr.cx]="getPowerSvgX(pt.temp)" [attr.cy]="getSvgY(pt.level)" r="11" fill="url(#power-point-glow)" class="glow-ring" />
+                <circle [attr.cx]="getPowerSvgX(pt.temp)" [attr.cy]="getSvgY(pt.level)" r="5.5" fill="#fff" stroke="#d97706" stroke-width="2" />
+              </g>
+
+              <!-- Live CPU watts (orange) -->
+              <g *ngIf="config.use_power_curve && currentWatts > 0" style="pointer-events: none;">
+                <line [attr.x1]="powerLiveX" y1="15" [attr.x2]="powerLiveX" y2="200" stroke="rgba(251, 146, 60, 0.75)" stroke-width="2" stroke-dasharray="3 3" />
+                <circle [attr.cx]="powerLiveX" [attr.cy]="powerLiveY" r="6.5" fill="#fb923c" stroke="#fff" stroke-width="2" class="live-power-node" />
+                <rect [attr.x]="powerLiveX - 32" y="-2" width="64" height="19" rx="5" fill="rgba(15, 23, 42, 0.95)" stroke="#fb923c" stroke-width="1.2" />
+                <text [attr.x]="powerLiveX" y="12" class="live-temp-text text-center" fill="#fdba74" font-size="12" font-weight="800">{{ currentWatts | number:'1.0-1' }}W</text>
+              </g>
+
+              <!-- Averaged watts (yellow decider) -->
+              <g *ngIf="config.use_power_curve && smartRunning && avgWatts > 0" style="pointer-events: none;">
+                <line [attr.x1]="powerAvgX" y1="15" [attr.x2]="powerAvgX" y2="200" stroke="#facc15" stroke-width="2.2" stroke-dasharray="4 3" />
+                <circle [attr.cx]="powerAvgX" [attr.cy]="powerAvgY" r="7" fill="#facc15" stroke="#0f172a" stroke-width="2" class="live-temp-node-avg" />
+                <rect [attr.x]="powerAvgX - 44" y="20" width="88" height="19" rx="5" fill="rgba(15, 23, 42, 0.95)" stroke="#facc15" stroke-width="1.4" />
+                <text [attr.x]="powerAvgX" y="34" class="live-temp-text text-center" fill="#facc15" font-size="11.5" font-weight="800">AVG {{ avgWatts | number:'1.0-1' }}W</text>
+                <rect [attr.x]="powerCalloutX" [attr.y]="powerAvgY - 22" width="124" height="23" rx="5" fill="rgba(15, 23, 42, 0.95)" stroke="rgba(250, 204, 21, 0.75)" stroke-width="1.2" />
+                <text [attr.x]="powerCalloutX + 8" [attr.y]="powerAvgY - 6" fill="#facc15" font-size="12" font-weight="800" font-family="inherit">{{ getRpm(powerAvgLevel) }} RPM</text>
+                <text [attr.x]="powerCalloutX + 80" [attr.y]="powerAvgY - 6" fill="#cbd5e1" font-size="10.5" font-weight="700" font-family="inherit">(L{{ powerAvgLevel }})</text>
+              </g>
+
+              <!-- Power drag tooltip -->
+              <g *ngIf="activePowerTooltipIndex !== null && activePowerTooltipPoint" class="drag-tooltip" style="pointer-events: none;">
+                <rect [attr.x]="activePowerTooltipX - 54" [attr.y]="activePowerTooltipY - 38" width="108" height="30" rx="6"
+                  fill="rgba(15, 23, 42, 0.95)" stroke="rgba(245, 158, 11, 0.8)" stroke-width="1.2" class="tooltip-box" />
+                <polygon [attr.points]="(activePowerTooltipX-5)+','+(activePowerTooltipY-8)+' '+(activePowerTooltipX+5)+','+(activePowerTooltipY-8)+' '+activePowerTooltipX+','+(activePowerTooltipY-3)"
+                  fill="rgba(15, 23, 42, 0.95)" stroke="rgba(245, 158, 11, 0.8)" stroke-width="1.2" />
+                <line [attr.x1]="activePowerTooltipX-4" [attr.y1]="activePowerTooltipY-8.5" [attr.x2]="activePowerTooltipX+4" [attr.y2]="activePowerTooltipY-8.5"
+                  stroke="rgba(15, 23, 42, 0.95)" stroke-width="1.5" />
+                <text [attr.x]="activePowerTooltipX" [attr.y]="activePowerTooltipY-25" fill="#fff" font-size="9.5" font-weight="800" font-family="inherit" text-anchor="middle">
+                  {{ activePowerTooltipPoint.temp }}W &middot; {{ getRpm(activePowerTooltipPoint.level) }} RPM
+                </text>
+                <text [attr.x]="activePowerTooltipX" [attr.y]="activePowerTooltipY-13" fill="#fbbf24" font-size="8.5" font-weight="700" font-family="inherit" text-anchor="middle">
+                  Level {{ activePowerTooltipPoint.level }}
+                </text>
+              </g>
+            </svg>
+            <div class="graph-instructions">
+              <div class="instruction-line">> DBL-CLICK ADD &bull; RIGHT-CLICK REMOVE</div>
+              <div class="graph-inline-legend">
+                <span class="leg-item"><span class="leg-dash leg-dash--watts"></span> Raw</span>
+                <span class="leg-item"><span class="leg-dash leg-dash--avg"></span> Avg</span>
+                <span class="leg-item"><span class="leg-dash leg-dash--instant"></span> Instant</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- POWER SETTINGS + LIVE STATUS -->
+        <div class="graph-col power-side" [class.power-side--off]="!config.use_power_curve">
+          <div class="graph-col-header">
+            <div class="graph-col-left">
+              <span class="graph-col-title graph-col-title--power">POWER RESPONSE</span>
+              <span class="axis-range">spools the fan before temps rise</span>
+            </div>
+            <span class="power-state" [ngClass]="'power-state--' + powerState.kind">{{ powerState.label }}</span>
+          </div>
+
+          <div class="control-box">
+            <label class="control-label">Average Window</label>
+            <div class="slider-row">
+              <input type="range" [min]="limits.power_avg_secs.min" [max]="limits.power_avg_secs.max" step="1" [(ngModel)]="config.power_avg_secs" class="param-slider param-slider--power" />
+              <span class="param-value param-value--power">{{ config.power_avg_secs }}s</span>
+            </div>
+            <p class="control-desc">CPU watts are averaged over this window to pick the curve step, so short spikes don't change the fan.</p>
+          </div>
+
+          <div class="control-box">
+            <label class="control-label">Instant Spool Wattage</label>
+            <div class="slider-row">
+              <input type="range" [min]="limits.power_instant_watts.min" [max]="limits.power_instant_watts.max" step="1" [(ngModel)]="config.power_instant_watts" class="param-slider param-slider--instant" />
+              <span class="param-value param-value--instant">{{ config.power_instant_watts }}W</span>
+            </div>
+            <p class="control-desc">A reading at or above this spools the fan at once and holds for one window, then settles on the average. You can also drag the red line on the graph.</p>
+          </div>
+
+          <div class="power-readout">
+            <div class="summary-item">
+              <span class="sum-lbl">CPU now</span>
+              <span class="sum-val sum-val--watts">{{ currentWatts > 0 ? (currentWatts | number:'1.0-1') + ' W' : '--' }}</span>
+            </div>
+            <div class="summary-item">
+              <span class="sum-lbl">{{ config.power_avg_secs }}s average</span>
+              <span class="sum-val sum-val--avg">{{ smartRunning && avgWatts > 0 ? (avgWatts | number:'1.0-1') + ' W' : '--' }}</span>
+            </div>
+            <div class="summary-item">
+              <span class="sum-lbl">Power asks for</span>
+              <span class="sum-val">{{ smartRunning && powerFloorLevel > 0 ? getRpm(powerFloorLevel) + ' RPM' : '--' }}</span>
+            </div>
+            <div class="summary-item">
+              <span class="sum-lbl">Fan now</span>
+              <span class="sum-val">{{ smartRunning && activeFanLevel > 0 ? activeFanRpm + ' RPM' : '--' }}</span>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /power-row -->
+
       <!-- ── CONFIG & PARAMETER SLIDERS ── -->
       <div class="controls-section">
         <div class="row">
@@ -349,23 +572,23 @@ import { ActionOverlayService } from '../../action-overlay.service';
               <input type="range" min="5" max="30" step="1" [(ngModel)]="config.cooldown_secs" class="param-slider" />
               <span class="param-value">{{ config.cooldown_secs }}s</span>
             </div>
-            <p class="control-desc">Time wait buffer before down-spinning fans to quiet down.</p>
+            <p class="control-desc">Minimum wait between fan step-downs, for every curve.</p>
           </div>
           <div class="control-box">
-            <label class="control-label">Instant Spool Threshold</label>
+            <label class="control-label">Temp Instant Spool</label>
             <div class="slider-row">
               <input type="range" min="70" max="95" step="1" [(ngModel)]="config.instant_spool_temp" class="param-slider" />
               <span class="param-value">{{ config.instant_spool_temp }}°C</span>
             </div>
-            <p class="control-desc">Core temp above which fan speeds spike instantly (bypass polling average).</p>
+            <p class="control-desc">Core temp above which the fan reacts at once, skipping the temperature average.</p>
           </div>
           <div class="control-box">
-            <label class="control-label">Rolling Average Size</label>
+            <label class="control-label">Temp Average Window</label>
             <div class="slider-row">
               <input type="range" min="1" max="10" step="1" [(ngModel)]="config.average_poll_size" class="param-slider" />
-              <span class="param-value">{{ config.average_poll_size }}</span>
+              <span class="param-value">{{ config.average_poll_size }}s</span>
             </div>
-            <p class="control-desc">Number of historical temp poll samples to average for normal fan adjustments.</p>
+            <p class="control-desc">Core temp is averaged over this many seconds (one reading per second) for normal fan changes.</p>
           </div>
         </div>
 
@@ -377,14 +600,14 @@ import { ActionOverlayService } from '../../action-overlay.service';
           </div>
           <div *ngIf="!corePointsCollapsed" class="editor-body">
             <div class="grid-inputs">
-              <div *ngFor="let pt of config.points; let i = index" class="point-row">
+              <div *ngFor="let pt of config.points; let i = index; trackBy: trackByIndex" class="point-row">
                 <span class="point-num">#{{ i + 1 }}</span>
                 <div class="input-group">
-                  <input type="number" min="30" max="100" [(ngModel)]="pt.temp" (ngModelChange)="onCorePointManualChange()" class="point-input" />
+                  <input type="number" min="30" max="100" [(ngModel)]="pt.temp" (focus)="rememberPoint(pt)" (change)="commitPointEdit('core', pt)" class="point-input" />
                   <span class="unit">°C</span>
                 </div>
                 <div class="input-group">
-                  <input type="number" [min]="config.advanced ? 0 : 8" max="39" [(ngModel)]="pt.level" (ngModelChange)="onCorePointManualChange()" class="point-input" />
+                  <input type="number" [min]="config.advanced ? 0 : 8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('core', pt)" class="point-input" />
                   <span class="unit">Lvl</span>
                 </div>
                 <span class="rpm-label">{{ getRpm(pt.level) }} RPM</span>
@@ -401,17 +624,41 @@ import { ActionOverlayService } from '../../action-overlay.service';
           </div>
           <div *ngIf="!skinPointsCollapsed" class="editor-body">
             <div class="grid-inputs">
-              <div *ngFor="let pt of config.skin_points; let i = index" class="point-row">
+              <div *ngFor="let pt of config.skin_points; let i = index; trackBy: trackByIndex" class="point-row">
                 <span class="point-num skin-num">#{{ i + 1 }}</span>
                 <div class="input-group">
-                  <input type="number" min="35" max="65" [(ngModel)]="pt.temp" (ngModelChange)="onSkinPointManualChange()" class="point-input" />
+                  <input type="number" min="35" max="65" [(ngModel)]="pt.temp" (focus)="rememberPoint(pt)" (change)="commitPointEdit('skin', pt)" class="point-input" />
                   <span class="unit">°C</span>
                 </div>
                 <div class="input-group">
-                  <input type="number" [min]="config.advanced ? 0 : 8" max="39" [(ngModel)]="pt.level" (ngModelChange)="onSkinPointManualChange()" class="point-input" />
+                  <input type="number" [min]="config.advanced ? 0 : 8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('skin', pt)" class="point-input" />
                   <span class="unit">Lvl</span>
                 </div>
                 <span class="rpm-label skin-rpm">{{ getRpm(pt.level) }} RPM</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Power Points Editor -->
+        <div class="points-editor points-editor--power">
+          <div class="editor-header" (click)="powerPointsCollapsed = !powerPointsCollapsed">
+            <h3 class="subsection-title power-title">Power Curve Points ({{ config.power_points.length }}/{{ maxPowerPoints }})</h3>
+            <span class="collapse-icon">{{ powerPointsCollapsed ? '▼ Expand' : '▲ Collapse' }}</span>
+          </div>
+          <div *ngIf="!powerPointsCollapsed" class="editor-body">
+            <div class="grid-inputs">
+              <div *ngFor="let pt of config.power_points; let i = index; trackBy: trackByIndex" class="point-row">
+                <span class="point-num power-num">#{{ i + 1 }}</span>
+                <div class="input-group">
+                  <input type="number" min="5" max="60" [(ngModel)]="pt.temp" (focus)="rememberPoint(pt)" (change)="commitPointEdit('power', pt)" class="point-input" />
+                  <span class="unit">W</span>
+                </div>
+                <div class="input-group">
+                  <input type="number" [min]="config.advanced ? 0 : 8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('power', pt)" class="point-input" />
+                  <span class="unit">Lvl</span>
+                </div>
+                <span class="rpm-label power-rpm">{{ getRpm(pt.level) }} RPM</span>
               </div>
             </div>
           </div>
@@ -450,10 +697,14 @@ import { ActionOverlayService } from '../../action-overlay.service';
                 </span>
               </div>
               <div class="summary-item">
-                <span class="sum-lbl">Algorithm Mode</span>
-                <span class="sum-val" [style.color]="(pollHistory.length > 0 && pollHistory[pollHistory.length - 1].isInstant) ? '#ef4444' : '#60a5fa'">
-                  {{ (pollHistory.length > 0 && pollHistory[pollHistory.length - 1].isInstant) ? 'Instant Spool' : 'Rolling Avg' }}
+                <span class="sum-lbl">CPU Watts</span>
+                <span class="sum-val sum-val--watts">
+                  {{ currentWatts | number:'1.0-1' }}W<ng-container *ngIf="smartRunning && avgWatts > 0"> · avg {{ avgWatts | number:'1.0-1' }}W</ng-container>
                 </span>
+              </div>
+              <div class="summary-item">
+                <span class="sum-lbl">Fan Driven By</span>
+                <span class="sum-val" [ngClass]="'sum-val--src-' + (fanSource || 'none')">{{ driverLabel }}</span>
               </div>
             </div>
 
@@ -471,17 +722,23 @@ import { ActionOverlayService } from '../../action-overlay.service';
                 [class.log-line--last]="last"
                 [class.log-line--triggered]="log.isTriggered">
                 <span class="log-time">[{{ log.timestamp }}]</span>
-                <span class="log-stat">Raw: <strong style="color: #ccc;">{{ log.temp }}°C</strong></span>
+                <span class="log-stat">Temp: <strong style="color: #ccc;">{{ log.temp }}°C</strong></span>
                 <span class="log-separator">|</span>
                 <span class="log-stat">Decider:
                   <strong [style.color]="log.isInstant ? '#ef4444' : '#3b82f6'">{{ log.decisionTemp }}°C</strong>
                   <span class="log-mode-pill" [class.log-mode-pill--instant]="log.isInstant">{{ log.isInstant ? 'Instant' : 'Avg' }}</span>
-                  <span class="avg-sources-text" *ngIf="!log.isInstant && log.avgSources && log.avgSources.length > 0">({{ log.avgSources.join(', ') }}°C)</span>
+                </span>
+                <span class="log-separator">|</span>
+                <span class="log-stat">CPU:
+                  <strong style="color: #fdba74;">{{ log.watts | number:'1.0-1' }}W</strong>
+                  <span class="avg-sources-text" *ngIf="log.avgWatts > 0">(avg {{ log.avgWatts | number:'1.0-1' }}W)</span>
+                  <span class="log-mode-pill log-mode-pill--instant" *ngIf="log.powerInstant">Instant</span>
                 </span>
                 <span class="log-separator">|</span>
                 <span class="log-stat">Target:
                   <strong style="color: #10b981;">{{ log.isSmartActive ? (log.targetRpm > 0 ? log.targetRpm + ' RPM' : '0 RPM (Off)') : 'Auto (HP)' }}</strong>
                   <span class="level-lbl" *ngIf="log.isSmartActive && log.targetLevel > 0">(L{{ log.targetLevel }})</span>
+                  <span class="log-source-pill" *ngIf="log.isSmartActive && log.source" [ngClass]="'log-source-pill--' + log.source">{{ log.source }}</span>
                 </span>
                 <span class="trigger-badge" *ngIf="log.isTriggered">
                   {{ log.shiftType === 'up' ? '⚡ Shifted Up' : (log.shiftType === 'down' ? '⚡ Shifted Down' : '⚡ Shifted') }}
@@ -1171,6 +1428,10 @@ import { ActionOverlayService } from '../../action-overlay.service';
     .unit { font-size: 7.5px; color: #555; font-weight: 600; margin-left: 1px; }
     .rpm-label { font-size: 8px; color: #777; font-weight: 500; margin-left: auto; white-space: nowrap; }
     .skin-rpm { color: #059669; }
+    .points-editor--power { border-color: rgba(245, 158, 11, 0.12); }
+    .power-title { color: #fbbf24; }
+    .power-num { color: #d97706; }
+    .power-rpm { color: #d97706; }
 
     /* ── SAVE APPLY ── */
     .save-apply-btn {
@@ -1207,7 +1468,7 @@ import { ActionOverlayService } from '../../action-overlay.service';
     @keyframes live-pulse-glow { from { opacity: 0.4; } to { opacity: 1; } }
     .log-summary {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 8px;
       background: rgba(0, 0, 0, 0.15);
       border: 1px solid rgba(255, 255, 255, 0.02);
@@ -1244,7 +1505,7 @@ import { ActionOverlayService } from '../../action-overlay.service';
     .log-terminal::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 9999px; }
     .log-empty { font-size: 9px; color: #555; text-align: center; padding: 10px 0; }
     .log-line {
-      font-size: 9px; color: #888; display: flex; align-items: center; gap: 6px;
+      font-size: 9px; color: #888; display: flex; align-items: center; gap: 2px 6px; flex-wrap: wrap;
       line-height: 1.4; border-bottom: 1px solid rgba(255, 255, 255, 0.01);
       padding-bottom: 2px; border-left: 2px solid transparent; padding-left: 2px;
     }
@@ -1267,6 +1528,74 @@ import { ActionOverlayService } from '../../action-overlay.service';
       border-radius: 3px; padding: 0.5px 3px; margin-left: auto;
       text-transform: uppercase; letter-spacing: 0.02em;
     }
+
+    .log-source-pill {
+      font-size: 7.5px; font-weight: 700; padding: 0.5px 4px; border-radius: 3px;
+      text-transform: uppercase; letter-spacing: 0.02em;
+      border: 1px solid rgba(255, 255, 255, 0.1); color: #94a3b8;
+    }
+    .log-source-pill--core { color: #60a5fa; border-color: rgba(59, 130, 246, 0.3); background: rgba(59, 130, 246, 0.1); }
+    .log-source-pill--skin { color: #34d399; border-color: rgba(16, 185, 129, 0.3); background: rgba(16, 185, 129, 0.1); }
+    .log-source-pill--power { color: #fbbf24; border-color: rgba(245, 158, 11, 0.3); background: rgba(245, 158, 11, 0.1); }
+    .log-source-pill--safety { color: #f87171; border-color: rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.1); }
+    .sum-val--watts { color: #fdba74; }
+    .sum-val--avg { color: #facc15; }
+    .sum-val--src-core { color: #60a5fa; }
+    .sum-val--src-skin { color: #34d399; }
+    .sum-val--src-power { color: #fbbf24; }
+    .sum-val--src-safety { color: #f87171; }
+
+    /* ── POWER CURVE ROW ── */
+    .graph-col-title--power { color: #fbbf24; }
+    .source-label--power.source-label--active {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.12);
+    }
+    .source-label--power .native-checkbox { accent-color: #f59e0b; }
+    .graph-container--power { border-color: rgba(245, 158, 11, 0.16); }
+    .instant-handle { cursor: ew-resize; }
+    .instant-handle--active .instant-line { animation: instant-pulse 0.9s ease-in-out infinite alternate; }
+    @keyframes instant-pulse { from { opacity: 0.35; } to { opacity: 1; } }
+    .live-power-node { filter: drop-shadow(0 0 6px #fb923c); }
+    .leg-dash--watts { background: #fb923c; }
+    .leg-dash--instant { background: repeating-linear-gradient(90deg, #ef4444 0 4px, transparent 4px 7px); }
+
+    .power-side { gap: 10px; }
+    .power-side .control-box { flex: 0 0 auto; }
+    .power-side--off .control-box,
+    .power-side--off .power-readout { opacity: 0.55; }
+    .param-slider--power::-webkit-slider-thumb { background: #f59e0b; }
+    .param-slider--instant::-webkit-slider-thumb { background: #ef4444; }
+    .param-value--power { color: #fbbf24; min-width: 34px; text-align: right; }
+    .param-value--instant { color: #f87171; min-width: 34px; text-align: right; }
+    .power-readout {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 12px;
+      background: rgba(0, 0, 0, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.12);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: auto;
+    }
+    .power-state {
+      font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase;
+      padding: 3px 8px; border-radius: 5px; white-space: nowrap;
+      border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.04); color: #71717a;
+    }
+    .power-state--instant { color: #f87171; background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.35); }
+    .power-state--leading { color: #fbbf24; background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); }
+    .power-state--following { color: #93c5fd; background: rgba(59, 130, 246, 0.1); border-color: rgba(59, 130, 246, 0.25); }
+
+    .slot-load-btn--power { background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.35); color: #fbbf24; }
+    .slot-load-btn--power:hover { background: rgba(245, 158, 11, 0.25); border-color: rgba(245, 158, 11, 0.6); color: #fde68a; }
+    .slot-save-btn--power:hover { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.4); color: #fbbf24; }
+    .slot-name-input--power { border-color: rgba(245, 158, 11, 0.45); }
+    .custom-select-trigger--power.active { border-color: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.25); }
+    .custom-select-trigger--power .custom-select-arrow.open { color: #f59e0b; }
+    .custom-select-dropdown--power .custom-select-option:hover { background: rgba(245, 158, 11, 0.15); }
+    .custom-select-dropdown--power .custom-select-option.selected { background: #2a2210; color: #fbbf24; border-color: rgba(245, 158, 11, 0.3); }
+    .power-hint--ok { color: #fcd34d; font-weight: 600; }
 
     /* ── WARNING OVERLAY ── */
     .warning-overlay {
@@ -1315,28 +1644,37 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
 
   @ViewChild('coreSvgEl', { static: false }) coreSvgEl!: ElementRef<SVGElement>;
   @ViewChild('skinSvgEl', { static: false }) skinSvgEl!: ElementRef<SVGElement>;
+  @ViewChild('powerSvgEl', { static: false }) powerSvgEl!: ElementRef<SVGElement>;
   @ViewChild('logTerminalEl', { static: false }) logTerminalEl!: ElementRef<HTMLDivElement>;
 
-  config = {
-    ...this.fanCurveService.config,
-    points: this.fanCurveService.config.points.map(p => ({ ...p })),
-    skin_points: this.fanCurveService.config.skin_points.map(p => ({ ...p }))
-  };
+  config = this.fanCurveService.cloneConfig();
 
   // Drag state — tracks which graph + which point index is active
-  activeDragGraph: 'core' | 'skin' | null = null;
+  activeDragGraph: 'core' | 'skin' | 'power' | 'instant' | null = null;
   activeDragIndex: number | null = null;
   hoveredCoreIndex: number | null = null;
   hoveredSkinIndex: number | null = null;
+  hoveredPowerIndex: number | null = null;
 
   // Live temps
   currentTemp = 0;
   currentSkinTemp = 0;
   decisionTemp = 0;
+  currentWatts = 0;
+  avgWatts = 0;
+  powerInstant = false;
+  readonly maxPowerPoints = FanCurveService.MAX_POWER_POINTS;
+  readonly minPowerPoints = FanCurveService.MIN_POWER_POINTS;
+  powerFloorLevel = 0;
+  fanSource = '';
+  /** Backend says the core-temp instant spool fired on the last tick. */
+  coreInstant = false;
+  readonly limits = PARAM_LIMITS;
 
   // UI collapse state
   corePointsCollapsed = true;
   skinPointsCollapsed = true;
+  powerPointsCollapsed = true;
   loggerCollapsed = true;
   shouldBlinkDanger = false;
   showAdvancedWarning = false;
@@ -1354,8 +1692,13 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   skinBoundProfile = '';
   coreDropdownOpen = false;
   skinDropdownOpen = false;
+  showPowerSaveInput = false;
+  newCurveNamePower = '';
+  activePowerSlotName = '';
+  powerBoundProfile = '';
+  powerDropdownOpen = false;
   profileOptions: { name: string; label: string }[] = [...DEFAULT_PROFILES.map((p: any) => ({ name: p.name, label: p.label }))];
-  private profileFanBindings: Record<string, { coreCurve?: string; skinCurve?: string }> = {};
+  private profileFanBindings: Record<string, { coreCurve?: string; skinCurve?: string; powerCurve?: string }> = {};
   private actionOverlay = inject(ActionOverlayService);
 
   @Output() showToast = new EventEmitter<{ message: string; type: 'success' | 'error' | 'info' }>();
@@ -1371,7 +1714,10 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     targetLevel: number;
     targetRpm: number;
     isSmartActive: boolean;
-    avgSources?: number[];
+    watts: number;
+    avgWatts: number;
+    source: string;
+    powerInstant: boolean;
     isTriggered?: boolean;
     shiftType?: 'up' | 'down' | null;
   }[] = [];
@@ -1400,6 +1746,14 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       if (saved.skin_points[i].temp !== current.skin_points[i].temp) return true;
       if (saved.skin_points[i].level !== current.skin_points[i].level) return true;
     }
+    if (saved.use_power_curve !== current.use_power_curve) return true;
+    if (saved.power_avg_secs !== current.power_avg_secs) return true;
+    if (saved.power_instant_watts !== current.power_instant_watts) return true;
+    if (saved.power_points.length !== current.power_points.length) return true;
+    for (let i = 0; i < saved.power_points.length; i++) {
+      if (saved.power_points[i].temp !== current.power_points[i].temp) return true;
+      if (saved.power_points[i].level !== current.power_points[i].level) return true;
+    }
     return false;
   }
 
@@ -1412,22 +1766,14 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   discardChanges() {
-    this.config = {
-      ...this.fanCurveService.config,
-      points: this.fanCurveService.config.points.map(p => ({ ...p })),
-      skin_points: this.fanCurveService.config.skin_points.map(p => ({ ...p }))
-    };
+    this.config = this.fanCurveService.cloneConfig();
     this.showToast.emit({ message: 'Unsaved fan curve changes discarded!', type: 'info' });
   }
 
   // ── Lifecycle ──
 
   ngOnInit() {
-    this.config = {
-      ...this.fanCurveService.config,
-      points: this.fanCurveService.config.points.map(p => ({ ...p })),
-      skin_points: this.fanCurveService.config.skin_points.map(p => ({ ...p }))
-    };
+    this.config = this.fanCurveService.cloneConfig();
     this.updateLiveTemp();
     this.pollInterval = setInterval(() => this.updateLiveTemp(), 2000);
     this.loadProfileBindOptions();
@@ -1447,6 +1793,12 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       this.currentTemp = Math.round(limits.tctl_value);
       this.currentSkinTemp = limits.apu_skin_value !== undefined ? Math.round(limits.apu_skin_value * 10) / 10 : 0;
 
+      this.currentWatts = Math.round((limits.smart_fan_power_watts ?? limits.fast_value ?? 0) * 10) / 10;
+      this.avgWatts = Math.round((limits.smart_fan_power_avg_watts ?? 0) * 10) / 10;
+      this.powerInstant = !!limits.smart_fan_power_instant;
+      this.powerFloorLevel = limits.smart_fan_power_level ?? 0;
+      this.fanSource = limits.smart_fan_source ?? '';
+
       this.decisionTemp = limits.smart_fan_decision_temp !== undefined
         ? limits.smart_fan_decision_temp
         : this.currentTemp;
@@ -1454,6 +1806,8 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       const isInstant = limits.smart_fan_is_instant !== undefined
         ? limits.smart_fan_is_instant
         : (this.config.enabled && this.currentTemp > this.config.instant_spool_temp);
+
+      this.coreInstant = this.smartRunning && !!isInstant;
 
       const targetLevel = this.activeFanLevel;
       const targetRpm = this.activeFanRpm;
@@ -1475,12 +1829,15 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
         else if (targetLevel < lastEntry.targetLevel) shiftType = 'down';
       }
 
-      const sampleSize = Math.max(1, this.config.average_poll_size || 3);
-      const avgSources = this.pollHistory.slice(-(sampleSize - 1)).map(h => h.temp);
-      avgSources.push(this.currentTemp);
-
       const timeMs = Date.now();
-      this.pollHistory.push({ timeMs, timestamp, temp: this.currentTemp, decisionTemp: Number(this.decisionTemp.toFixed(1)), isInstant, targetLevel, targetRpm, isSmartActive, avgSources, isTriggered, shiftType });
+      this.pollHistory.push({
+        timeMs, timestamp, temp: this.currentTemp, decisionTemp: Number(this.decisionTemp.toFixed(1)), isInstant,
+        targetLevel, targetRpm, isSmartActive, isTriggered, shiftType,
+        watts: this.currentWatts,
+        avgWatts: this.smartRunning ? this.avgWatts : 0,
+        source: this.fanSource,
+        powerInstant: this.powerInstant
+      });
 
       const cutoff = Date.now() - 120000;
       this.pollHistory = this.pollHistory.filter(h => h.timeMs >= cutoff);
@@ -1775,6 +2132,120 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     return pt ? this.getSvgY(pt.level) : 0;
   }
 
+  // ── Power Curve Geometry (5–60 W on the X axis, shared RPM Y axis) ──
+
+  getPowerSvgX(watts: number): number {
+    const { min, max } = CURVE_LIMITS.power;
+    const n = toFiniteNumber(watts);
+    const w = Math.max(min, Math.min(max, n ?? min));
+    return 40 + ((w - min) / (max - min)) * 440;
+  }
+
+  getWattsFromX(x: number): number {
+    const { min, max } = CURVE_LIMITS.power;
+    return Math.round(Math.max(min, Math.min(max, min + ((x - 40) / 440) * (max - min))));
+  }
+
+  get powerXGridLines() {
+    return [10, 20, 30, 40, 50, 60].map(w => ({ label: String(w), x: this.getPowerSvgX(w) }));
+  }
+
+  /** Stepped lookup, same rule as the backend: the highest point at or below the value. */
+  private stepLevelAt(value: number, points: FanCurvePoint[]): number {
+    const sorted = points
+      .filter(p => toFiniteNumber(p?.temp) !== null && toFiniteNumber(p?.level) !== null)
+      .sort((a, b) => a.temp - b.temp);
+    if (sorted.length === 0) return this.config.advanced ? 0 : 8;
+    let lvl = sorted[0].level;
+    for (const pt of sorted) { if (value >= pt.temp) lvl = pt.level; else break; }
+    return lvl;
+  }
+
+  private stepPaths(points: FanCurvePoint[], xOf: (v: number) => number): { line: string; area: string } {
+    const sorted = points
+      .filter(p => toFiniteNumber(p?.temp) !== null && toFiniteNumber(p?.level) !== null)
+      .sort((a, b) => a.temp - b.temp);
+    if (sorted.length === 0) return { line: '', area: '' };
+    const startX = xOf(sorted[0].temp);
+    const startY = this.getSvgY(sorted[0].level);
+    const endX = xOf(sorted[sorted.length - 1].temp);
+    let steps = '';
+    for (let i = 0; i < sorted.length - 1; i++) {
+      const nx = xOf(sorted[i + 1].temp);
+      steps += ` L ${nx} ${this.getSvgY(sorted[i].level)} L ${nx} ${this.getSvgY(sorted[i + 1].level)}`;
+    }
+    return {
+      line: `M ${startX} ${startY}${steps}`,
+      area: `M ${startX} 200 L ${startX} ${startY}${steps} L ${endX} 200 Z`
+    };
+  }
+
+  get powerLinePath(): string { return this.stepPaths(this.config.power_points, w => this.getPowerSvgX(w)).line; }
+  get powerAreaPath(): string { return this.stepPaths(this.config.power_points, w => this.getPowerSvgX(w)).area; }
+
+  get instantX(): number { return this.getPowerSvgX(this.config.power_instant_watts); }
+  get instantZoneWidth(): number { return Math.max(0, 480 - this.instantX); }
+  /** Label sits right of the line, or flips left when it would run off the graph. */
+  get instantLabelX(): number {
+    const right = this.instantX + 6;
+    return right + 96 > 482 ? this.instantX - 102 : right;
+  }
+
+  /** Backend reports Smart Auto is actually running (not just toggled in this unsaved form). */
+  get smartRunning(): boolean { return !!this.ryzenService.latestLimits?.smart_fan_enabled; }
+
+  get powerLiveX(): number { return this.getPowerSvgX(this.currentWatts); }
+  get powerLiveY(): number { return this.getSvgY(this.stepLevelAt(this.currentWatts, this.config.power_points)); }
+  get powerAvgLevel(): number { return this.stepLevelAt(this.avgWatts, this.config.power_points); }
+  get powerAvgX(): number { return this.getPowerSvgX(this.avgWatts); }
+  get powerAvgY(): number { return this.getSvgY(this.powerAvgLevel); }
+  get powerCalloutX(): number { return this.powerAvgX > 340 ? this.powerAvgX - 132 : this.powerAvgX + 8; }
+
+  get activePowerTooltipIndex(): number | null {
+    return this.activeDragGraph === 'power' ? this.activeDragIndex : this.hoveredPowerIndex;
+  }
+  get activePowerTooltipPoint(): FanCurvePoint | null {
+    const idx = this.activePowerTooltipIndex;
+    return idx !== null ? (this.config.power_points[idx] ?? null) : null;
+  }
+  get activePowerTooltipX(): number {
+    const pt = this.activePowerTooltipPoint;
+    return pt ? this.getPowerSvgX(pt.temp) : 0;
+  }
+  get activePowerTooltipY(): number {
+    const pt = this.activePowerTooltipPoint;
+    return pt ? this.getSvgY(pt.level) : 0;
+  }
+
+  // ── Status Summaries ──
+
+  get activeSourceNames(): string[] {
+    const names: string[] = [];
+    if (this.config.use_core_curve) names.push('CORE');
+    if (this.config.use_skin_curve) names.push('SKIN');
+    if (this.config.use_power_curve) names.push('POWER');
+    return names;
+  }
+
+  get powerState(): { kind: string; label: string } {
+    if (!this.config.use_power_curve) return { kind: 'off', label: 'Off' };
+    if (!this.smartRunning) return { kind: 'idle', label: 'Smart Auto off' };
+    if (this.powerInstant) return { kind: 'instant', label: 'Instant hold' };
+    if (this.fanSource === 'power') return { kind: 'leading', label: 'Leading the fan' };
+    return { kind: 'following', label: 'Temps leading' };
+  }
+
+  get driverLabel(): string {
+    if (!this.smartRunning) return this.fanSource === 'safety' ? 'Safety override' : 'Manual / HP';
+    switch (this.fanSource) {
+      case 'power': return this.powerInstant ? 'Power · instant' : 'Power · average';
+      case 'core': return this.coreInstant ? 'Core temp · instant' : 'Core temp · average';
+      case 'skin': return 'Skin temp';
+      case 'safety': return 'Safety override';
+      default: return '--';
+    }
+  }
+
   // ── Advanced Mode ──
 
   onAdvancedChange() {
@@ -1791,6 +2262,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       let modified = false;
       for (const pt of this.config.points) { if (pt.level < 8) { pt.level = 8; modified = true; } }
       for (const pt of this.config.skin_points) { if (pt.level < 8) { pt.level = 8; modified = true; } }
+      for (const pt of this.config.power_points) { if (pt.level < 8) { pt.level = 8; modified = true; } }
       if (modified) { this.onCorePointManualChange(); this.onSkinPointManualChange(); }
     }
   }
@@ -1896,6 +2368,113 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   }
   onSkinPointManualChange() { this.config.skin_points.sort((a, b) => a.temp - b.temp); }
 
+  // ── Point editing (numeric inputs) ──
+
+  private editSnapshot: { pt: FanCurvePoint; temp: number; level: number } | null = null;
+
+  trackByIndex(index: number): number { return index; }
+
+  /** Remember a point's values when its input is focused, so a cleared box can be restored. */
+  rememberPoint(pt: FanCurvePoint) {
+    this.editSnapshot = { pt, temp: pt.temp, level: pt.level };
+  }
+
+  /** On commit (blur / Enter): restore emptied values, then clamp, sort and de-duplicate. */
+  commitPointEdit(type: CurveType, pt: FanCurvePoint) {
+    const snap = this.editSnapshot;
+    if (snap && snap.pt === pt) {
+      if (toFiniteNumber(pt.temp) === null) pt.temp = snap.temp;
+      if (toFiniteNumber(pt.level) === null) pt.level = snap.level;
+    }
+    this.editSnapshot = null;
+    this.normalizeCurve(type);
+  }
+
+  normalizeCurve(type: CurveType) {
+    if (type === 'core') {
+      this.config.points = this.fanCurveService.sanitizePoints(this.config.points, 'core', this.config.advanced);
+    } else if (type === 'skin') {
+      this.config.skin_points = this.fanCurveService.sanitizePoints(this.config.skin_points, 'skin', this.config.advanced);
+    } else {
+      this.config.power_points = this.fanCurveService.sanitizePoints(this.config.power_points, 'power', this.config.advanced);
+    }
+  }
+
+  // ── Power Graph Drag ──
+
+  startPowerDrag(event: MouseEvent, index: number) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.activeDragGraph = 'power';
+    this.activeDragIndex = index;
+  }
+
+  startInstantDrag(event: MouseEvent) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.activeDragGraph = 'instant';
+    this.activeDragIndex = null;
+  }
+
+  onPowerDrag(event: MouseEvent) {
+    if (this.activeDragGraph !== 'power' && this.activeDragGraph !== 'instant') return;
+    const rect = this.powerSvgEl.nativeElement.getBoundingClientRect();
+    const svgX = ((event.clientX - rect.left) / rect.width) * 500;
+    const svgY = ((event.clientY - rect.top) / rect.height) * 230;
+
+    if (this.activeDragGraph === 'instant') {
+      const lim = PARAM_LIMITS.power_instant_watts;
+      this.config.power_instant_watts = Math.max(lim.min, Math.min(lim.max, this.getWattsFromX(svgX)));
+      return;
+    }
+
+    const idx = this.activeDragIndex;
+    if (idx === null) return;
+    const pts = this.config.power_points;
+    const { min, max } = CURVE_LIMITS.power;
+    const minW = idx > 0 ? pts[idx - 1].temp + 1 : min;
+    const maxW = idx < pts.length - 1 ? pts[idx + 1].temp - 1 : max;
+    const minLvl = this.config.advanced ? 0 : 8;
+    pts[idx].temp = Math.max(minW, Math.min(maxW, this.getWattsFromX(svgX)));
+    pts[idx].level = Math.max(minLvl, Math.min(39, this.getLevelFromY(svgY)));
+  }
+
+  onPowerPointDoubleClick(event: MouseEvent, index: number) {
+    event.stopPropagation();
+    event.preventDefault();
+    this.removePowerPoint(index);
+  }
+  onPowerPointRightClick(event: MouseEvent, index: number) {
+    event.stopPropagation();
+    event.preventDefault();
+    this.removePowerPoint(index);
+  }
+
+  removePowerPoint(index: number) {
+    const { minPoints } = CURVE_LIMITS.power;
+    if (this.config.power_points.length <= minPoints) {
+      this.showToast.emit({ message: `The power curve needs at least ${minPoints} points.`, type: 'info' });
+      return;
+    }
+    this.config.power_points.splice(index, 1);
+    this.hoveredPowerIndex = null;
+  }
+
+  onPowerSvgDoubleClick(event: MouseEvent) {
+    const { maxPoints } = CURVE_LIMITS.power;
+    if (this.config.power_points.length >= maxPoints) {
+      this.showToast.emit({ message: `The power curve is kept to ${maxPoints} points. Right-click one to remove it first.`, type: 'info' });
+      return;
+    }
+    const rect = this.powerSvgEl.nativeElement.getBoundingClientRect();
+    const svgX = ((event.clientX - rect.left) / rect.width) * 500;
+    const svgY = ((event.clientY - rect.top) / rect.height) * 230;
+    const watts = this.getWattsFromX(svgX);
+    if (this.config.power_points.some(pt => pt.temp === watts)) return;
+    this.config.power_points.push({ temp: watts, level: this.getLevelFromY(svgY) });
+    this.config.power_points.sort((a, b) => a.temp - b.temp);
+  }
+
   onSkinSvgDoubleClick(event: MouseEvent) {
     if (this.config.skin_points.length >= 10) return;
     const rect = this.skinSvgEl.nativeElement.getBoundingClientRect();
@@ -1922,6 +2501,9 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       ...this.config,
       points: this.fanCurveService.getDefaultPoints(),
       skin_points: this.fanCurveService.getDefaultSkinPoints(),
+      power_points: this.fanCurveService.getDefaultPowerPoints(),
+      power_avg_secs: 10,
+      power_instant_watts: 40,
       instant_spool_temp: 85,
       average_poll_size: 3,
       cooldown_secs: 10,
@@ -1995,6 +2577,37 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     } catch { this.showToast.emit({ message: 'Failed to delete skin curve.', type: 'error' }); }
   }
 
+  async savePowerCurve() {
+    const name = this.newCurveNamePower.trim();
+    if (!name) return;
+    try {
+      this.normalizeCurve('power');
+      await this.fanCurveService.savePowerCurveSlot(name, this.config.power_points);
+      this.activePowerSlotName = name;
+      this.refreshBoundProfileSelectors();
+      this.showToast.emit({ message: `Power curve '${name}' saved!`, type: 'success' });
+    } catch { this.showToast.emit({ message: 'Failed to save power curve.', type: 'error' }); }
+    this.newCurveNamePower = '';
+    this.showPowerSaveInput = false;
+  }
+
+  loadPowerCurve(slot: SavedCurveSlot) {
+    this.config.power_points = this.fanCurveService.sanitizePoints(slot.points, 'power', this.config.advanced);
+    this.activePowerSlotName = slot.name;
+    this.refreshBoundProfileSelectors();
+    this.showToast.emit({ message: `Power curve '${slot.name}' loaded!`, type: 'info' });
+  }
+
+  async deletePowerCurve(name: string) {
+    try {
+      await this.fanCurveService.deleteCurveSlot('power', name);
+      await this.unbindDeletedCurve('power', name);
+      if (this.activePowerSlotName === name) this.activePowerSlotName = '';
+      this.refreshBoundProfileSelectors();
+      this.showToast.emit({ message: `Power curve '${name}' deleted.`, type: 'info' });
+    } catch { this.showToast.emit({ message: 'Failed to delete power curve.', type: 'error' }); }
+  }
+
   async loadProfileBindOptions() {
     const options = [...DEFAULT_PROFILES.map((p: any) => ({ name: p.name, label: p.label }))];
     try {
@@ -2017,7 +2630,11 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   refreshBoundProfileSelectors() {
     this.coreBoundProfile = '';
     this.skinBoundProfile = '';
+    this.powerBoundProfile = '';
     for (const [name, binding] of Object.entries(this.profileFanBindings || {})) {
+      if (this.activePowerSlotName && binding?.powerCurve === this.activePowerSlotName) {
+        this.powerBoundProfile = name;
+      }
       if (this.activeCoreSlotName && binding?.coreCurve === this.activeCoreSlotName) {
         this.coreBoundProfile = name;
       }
@@ -2048,6 +2665,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     if (!this.activeCoreSlotName) return;
     this.coreDropdownOpen = !this.coreDropdownOpen;
     this.skinDropdownOpen = false;
+    this.powerDropdownOpen = false;
   }
 
   toggleSkinDropdown(event?: Event) {
@@ -2055,6 +2673,20 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     if (!this.activeSkinSlotName) return;
     this.skinDropdownOpen = !this.skinDropdownOpen;
     this.coreDropdownOpen = false;
+    this.powerDropdownOpen = false;
+  }
+
+  togglePowerDropdown(event?: Event) {
+    if (event) event.stopPropagation();
+    if (!this.activePowerSlotName) return;
+    this.powerDropdownOpen = !this.powerDropdownOpen;
+    this.coreDropdownOpen = false;
+    this.skinDropdownOpen = false;
+  }
+
+  selectPowerBound(profileName: string) {
+    this.powerDropdownOpen = false;
+    this.bindPowerToProfile(profileName);
   }
 
   selectCoreBound(profileName: string) {
@@ -2071,6 +2703,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   closeDropdowns() {
     this.coreDropdownOpen = false;
     this.skinDropdownOpen = false;
+    this.powerDropdownOpen = false;
   }
 
   async bindCoreToProfile(profileName: string) {
@@ -2129,7 +2762,36 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     }
   }
 
-  async unbindDeletedCurve(type: 'core' | 'skin', name: string) {
+  async bindPowerToProfile(profileName: string) {
+    const slotName = this.activePowerSlotName;
+    if (!slotName) return;
+    const previous = this.powerBoundProfile;
+    this.powerBoundProfile = profileName;
+    if (profileName) {
+      this.profileFanBindings[profileName] = {
+        ...(this.profileFanBindings[profileName] || {}),
+        powerCurve: slotName
+      };
+    } else if (previous) {
+      this.profileFanBindings[previous] = { ...this.profileFanBindings[previous], powerCurve: '' };
+    }
+    this.actionOverlay.show(profileName ? `Binding '${slotName}' to ${this.getProfileLabel(profileName)}...` : `Unbinding '${slotName}'...`);
+    try {
+      await this.persistBindings();
+      this.showToast.emit({
+        message: profileName
+          ? `Power graph '${slotName}' bound to ${this.getProfileLabel(profileName)}`
+          : `Power graph '${slotName}' unbound`,
+        type: 'success'
+      });
+    } catch {
+      this.showToast.emit({ message: 'Failed to save profile graph binding.', type: 'error' });
+    } finally {
+      await this.actionOverlay.hide(200);
+    }
+  }
+
+  async unbindDeletedCurve(type: CurveType, name: string) {
     let changed = false;
     for (const key of Object.keys(this.profileFanBindings)) {
       if (type === 'core' && this.profileFanBindings[key]?.coreCurve === name) {
@@ -2138,6 +2800,10 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       }
       if (type === 'skin' && this.profileFanBindings[key]?.skinCurve === name) {
         this.profileFanBindings[key] = { ...this.profileFanBindings[key], skinCurve: '' };
+        changed = true;
+      }
+      if (type === 'power' && this.profileFanBindings[key]?.powerCurve === name) {
+        this.profileFanBindings[key] = { ...this.profileFanBindings[key], powerCurve: '' };
         changed = true;
       }
     }
@@ -2165,6 +2831,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   getFormattedLogs(): string {
     const coreStr = this.config.points.map((p, i) => `  #${i + 1}: ${p.temp}°C -> Level ${p.level} (${this.getRpm(p.level)} RPM)`).join('\n');
     const skinStr = this.config.skin_points.map((p, i) => `  #${i + 1}: ${p.temp}°C -> Level ${p.level} (${this.getRpm(p.level)} RPM)`).join('\n');
+    const powerStr = this.config.power_points.map((p, i) => `  #${i + 1}: ${p.temp}W -> Level ${p.level} (${this.getRpm(p.level)} RPM)`).join('\n');
     const lines = [
       `=========================================`,
       `NiyanTraK Smart Fan Decision Logs (Last 2 Mins)`,
@@ -2176,19 +2843,24 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       `- Skin Curve Active: ${this.config.use_skin_curve}`,
       `- GPU Temp Coupled: ${this.config.use_gpu_temp}`,
       `- Instant Spool Threshold: ${this.config.instant_spool_temp}°C`,
-      `- Rolling Average Size: ${this.config.average_poll_size} samples`,
+      `- Temp Average Window: ${this.config.average_poll_size}s`,
       `- Cooldown Delay: ${this.config.cooldown_secs}s`,
       `- Advanced Mode: ${this.config.advanced ? 'Enabled' : 'Disabled'}`,
       `- Core Curve Points:\n${coreStr}`,
       `- Skin Curve Points:\n${skinStr}`,
+      `- Power Curve Active: ${this.config.use_power_curve}`,
+      `- Power Average Window: ${this.config.power_avg_secs}s`,
+      `- Power Instant Spool: ${this.config.power_instant_watts}W`,
+      `- Power Curve Points:\n${powerStr}`,
       `=========================================`, ``
     ];
     for (const log of this.pollHistory) {
       const mode = log.isInstant ? 'Instant Spool' : 'Rolling Average';
-      const avgStr = (!log.isInstant && log.avgSources && log.avgSources.length > 0) ? ` (${log.avgSources.join(', ')}°C)` : '';
+      const wattsStr = `${log.watts.toFixed(1)}W${log.avgWatts > 0 ? ` (avg ${log.avgWatts.toFixed(1)}W)` : ''}${log.powerInstant ? ' [INSTANT]' : ''}`;
       const targetStr = log.isSmartActive ? (log.targetRpm > 0 ? `${log.targetRpm} RPM (Lvl ${log.targetLevel})` : '0 RPM (Off)') : 'Auto (HP)';
+      const sourceStr = log.isSmartActive && log.source ? ` [${log.source}]` : '';
       const shiftStr = log.isTriggered ? (log.shiftType === 'up' ? ' [⚡ Shifted Up]' : log.shiftType === 'down' ? ' [⚡ Shifted Down]' : ' [⚡ Shifted]') : '';
-      lines.push(`[${log.timestamp}] Raw: ${log.temp}°C | Decider: ${log.decisionTemp}°C (${mode}${avgStr}) | Target: ${targetStr}${shiftStr}`);
+      lines.push(`[${log.timestamp}] Temp: ${log.temp}°C | Decider: ${log.decisionTemp}°C (${mode}) | CPU: ${wattsStr} | Target: ${targetStr}${sourceStr}${shiftStr}`);
     }
     return lines.join('\n');
   }
@@ -2238,11 +2910,18 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       'Spooling up wind pipes...',
       'Aligning cooling vectors...'
     ];
+    const { config: clean, changed } = this.fanCurveService.sanitizeConfig(this.config);
+    if (changed) this.config = this.fanCurveService.cloneConfig(clean);
     this.showToast.emit({ message: messages[Math.floor(Math.random() * messages.length)], type: 'info' });
     try {
       await this.fanCurveService.saveConfig(this.config);
       await new Promise(resolve => setTimeout(resolve, 1300));
-      this.showToast.emit({ message: 'Smart Auto Fan Curve settings successfully applied!', type: 'success' });
+      this.showToast.emit({
+        message: changed
+          ? 'Fan curve settings applied. Some out-of-range values were corrected.'
+          : 'Smart Auto Fan Curve settings successfully applied!',
+        type: 'success'
+      });
     } catch (err) {
       this.showToast.emit({ message: 'Failed to save settings: ' + err, type: 'error' });
     }
