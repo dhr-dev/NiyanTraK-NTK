@@ -1,9 +1,10 @@
-import { Component, OnInit, OnDestroy, Output, EventEmitter, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, Output, EventEmitter, HostListener, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { invoke } from '@tauri-apps/api/core';
 import { WebviewWindow, getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import DEFAULT_PROFILES from '../../config/presets.json';
+import { ActionOverlayService } from '../../action-overlay.service';
 
 export interface WidgetSettings {
   showTemp: boolean;
@@ -69,12 +70,12 @@ export interface AppSettings {
 
           <div class="setting-divider"></div>
 
-          <div class="setting-item">
+          <div class="setting-item" [class.setting-item--active-dropdown]="profileDropdown === 'ac'">
             <div class="setting-info">
               <span class="setting-label">Plugged-in (AC) profile</span>
               <span class="setting-desc">Used while the charger is connected.</span>
             </div>
-            <div class="custom-select-container" (click)="$event.stopPropagation()">
+            <div class="custom-select-container" [class.is-open]="profileDropdown === 'ac'" (click)="$event.stopPropagation()">
               <div class="custom-select-trigger" (click)="toggleProfileDropdown('ac')" [class.active]="profileDropdown === 'ac'">
                 <span>{{ profileLabel(settings.acProfileName) }}</span>
                 <svg class="custom-select-arrow" [class.open]="profileDropdown === 'ac'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -92,12 +93,12 @@ export interface AppSettings {
             </div>
           </div>
 
-          <div class="setting-item">
+          <div class="setting-item" [class.setting-item--active-dropdown]="profileDropdown === 'dc'">
             <div class="setting-info">
               <span class="setting-label">On battery profile</span>
               <span class="setting-desc">Used when running from the pack. Keep this conservative (12–25W).</span>
             </div>
-            <div class="custom-select-container" (click)="$event.stopPropagation()">
+            <div class="custom-select-container" [class.is-open]="profileDropdown === 'dc'" (click)="$event.stopPropagation()">
               <div class="custom-select-trigger" (click)="toggleProfileDropdown('dc')" [class.active]="profileDropdown === 'dc'">
                 <span>{{ profileLabel(settings.batteryProfileName) }}</span>
                 <svg class="custom-select-arrow" [class.open]="profileDropdown === 'dc'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -202,12 +203,12 @@ export interface AppSettings {
 
           <div class="setting-divider"></div>
 
-          <div class="setting-item">
+          <div class="setting-item" [class.setting-item--active-dropdown]="dropdownOpen">
             <div class="setting-info">
               <span class="setting-label">Scheduled Auto-Export</span>
               <span class="setting-desc">Automatically export debug logs periodically. Logs will be stored in Documents/NTK/Scheduled.</span>
             </div>
-            <div class="custom-select-container" (click)="$event.stopPropagation()">
+            <div class="custom-select-container" [class.is-open]="dropdownOpen" (click)="$event.stopPropagation()">
               <div class="custom-select-trigger" (click)="toggleDropdown()" [class.active]="dropdownOpen">
                 <span>{{ getSelectedLabel() }}</span>
                 <svg class="custom-select-arrow" [class.open]="dropdownOpen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -443,6 +444,12 @@ export interface AppSettings {
       align-items: center;
       padding: 10px 0;
       gap: 24px;
+      position: relative;
+      z-index: 1;
+    }
+    .setting-item.setting-item--active-dropdown,
+    .setting-item:has(.custom-select-container.is-open) {
+      z-index: 100;
     }
     .setting-info {
       display: flex;
@@ -544,6 +551,9 @@ export interface AppSettings {
       user-select: none;
       z-index: 2;
     }
+    .custom-select-container.is-open {
+      z-index: 150;
+    }
     .custom-select-trigger {
       display: flex;
       justify-content: space-between;
@@ -584,15 +594,15 @@ export interface AppSettings {
       top: calc(100% + 4px);
       left: 0;
       right: 0;
-      background: rgba(24, 24, 26, 0.95);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(24, 24, 26, 0.98);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 8px;
       padding: 4px;
-      z-index: 100;
+      z-index: 200;
       max-height: 220px;
       overflow-y: auto;
-      backdrop-filter: blur(12px);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.05);
       animation: dropdown-fade-in 150ms ease-out;
     }
     .custom-select-dropdown::-webkit-scrollbar {
@@ -675,6 +685,7 @@ export interface AppSettings {
 })
 export class SettingsPanelComponent implements OnInit, OnDestroy {
   private powerPollTimer: ReturnType<typeof setInterval> | null = null;
+  private actionOverlay = inject(ActionOverlayService);
   @Output() showToast = new EventEmitter<{ message: string; type: 'success' | 'error' | 'info' }>();
 
   settings: AppSettings = {
@@ -939,18 +950,23 @@ export class SettingsPanelComponent implements OnInit, OnDestroy {
   }
 
   async onAutoSwitchToggle() {
-    await this.saveSettings();
-    this.showToast.emit({
-      message: this.settings.acDcAutoSwitch ? 'AC/battery auto-switch enabled' : 'AC/battery auto-switch disabled',
-      type: 'success'
-    });
-    if (this.settings.acDcAutoSwitch) {
-      const name = this.onAc ? this.settings.acProfileName : this.settings.batteryProfileName;
-      try {
-        await invoke('apply_named_profile', { name, rememberForPowerSource: false, source: 'power-source' });
-      } catch (e) {
-        this.showToast.emit({ message: 'Failed to apply power-source profile: ' + e, type: 'error' });
+    this.actionOverlay.show(this.settings.acDcAutoSwitch ? 'Enabling AC/DC auto-switch...' : 'Disabling AC/DC auto-switch...');
+    try {
+      await this.saveSettings();
+      this.showToast.emit({
+        message: this.settings.acDcAutoSwitch ? 'AC/battery auto-switch enabled' : 'AC/battery auto-switch disabled',
+        type: 'success'
+      });
+      if (this.settings.acDcAutoSwitch) {
+        const name = this.onAc ? this.settings.acProfileName : this.settings.batteryProfileName;
+        try {
+          await invoke('apply_named_profile', { name, rememberForPowerSource: false, source: 'power-source' });
+        } catch (e) {
+          this.showToast.emit({ message: 'Failed to apply power-source profile: ' + e, type: 'error' });
+        }
       }
+    } finally {
+      await this.actionOverlay.hide(250);
     }
   }
 
@@ -958,24 +974,30 @@ export class SettingsPanelComponent implements OnInit, OnDestroy {
     this.profileDropdown = null;
     if (which === 'ac') this.settings.acProfileName = name;
     else this.settings.batteryProfileName = name;
-    await this.saveSettings();
-    const shouldApply = this.settings.acDcAutoSwitch && ((which === 'ac') === this.onAc);
-    this.showToast.emit({
-      message: `${which === 'ac' ? 'AC' : 'Battery'} profile set to ${this.profileLabel(name)}`,
-      type: 'success'
-    });
-    if (shouldApply) {
-      try {
-        await invoke('apply_named_profile', { name, rememberForPowerSource: false, source: 'power-source' });
-      } catch (e) {
-        this.showToast.emit({ message: 'Failed to apply profile: ' + e, type: 'error' });
+    this.actionOverlay.show(`Setting ${which === 'ac' ? 'AC' : 'Battery'} profile to ${this.profileLabel(name)}...`);
+    try {
+      await this.saveSettings();
+      const shouldApply = this.settings.acDcAutoSwitch && ((which === 'ac') === this.onAc);
+      this.showToast.emit({
+        message: `${which === 'ac' ? 'AC' : 'Battery'} profile set to ${this.profileLabel(name)}`,
+        type: 'success'
+      });
+      if (shouldApply) {
+        try {
+          await invoke('apply_named_profile', { name, rememberForPowerSource: false, source: 'power-source' });
+        } catch (e) {
+          this.showToast.emit({ message: 'Failed to apply profile: ' + e, type: 'error' });
+        }
       }
+    } finally {
+      await this.actionOverlay.hide(250);
     }
   }
 
   async onChargeLimitToggle(enabled: boolean) {
     if (!this.batteryHealth.supported) return;
     this.batteryHealth.loading = true;
+    this.actionOverlay.show('Updating Battery Health Manager...');
     try {
       const status = await invoke<any>('set_battery_health_mode', { enabled });
       this.batteryHealth = {
@@ -995,6 +1017,8 @@ export class SettingsPanelComponent implements OnInit, OnDestroy {
       this.batteryHealth.loading = false;
       this.batteryHealth.healthMode = !enabled;
       this.showToast.emit({ message: 'Could not change Battery Health Manager: ' + e, type: 'error' });
+    } finally {
+      await this.actionOverlay.hide(250);
     }
   }
 

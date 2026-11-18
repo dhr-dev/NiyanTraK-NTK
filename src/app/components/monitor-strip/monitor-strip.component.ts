@@ -10,12 +10,14 @@ export interface ShowLineConfig {
   apuSkin: boolean;
   dgpuSkin: boolean;
   fan: boolean;
+  gpuTemp: boolean;
+  gpuPower: boolean;
 }
 
 @Component({
   selector: 'app-monitor-strip',
   standalone: true,
-  imports: [CommonModule, SkeletonLoaderComponent],
+  imports: [CommonModule],
   template: `
     <div class="monitor-strip" [class.monitor-strip--compact]="compactMode" [class.monitor-strip--non-sticky]="!isSticky" [class.skeleton-active]="loading">
       <!-- NORMAL MODE LAYOUT -->
@@ -122,10 +124,10 @@ export interface ShowLineConfig {
           </div>
         </div>
 
-        <!-- BOTTOM ROW: THERMALS & FANS (50/50 split) -->
+        <!-- BOTTOM ROW: THERMALS, FAN, NVIDIA GPU (3-COLUMN ROW) -->
         <div class="monitor-row-bottom">
-          <!-- COLUMN 2: THERMALS -->
-          <div class="monitor-seg monitor-seg--half font-sans">
+          <!-- COLUMN 1: THERMALS (CPU / APU) -->
+          <div class="monitor-seg monitor-seg--thermal font-sans">
             <div class="monitor-header">
               <span class="monitor-label">Thermals</span>
               <div class="time-controls">
@@ -141,28 +143,6 @@ export interface ShowLineConfig {
 
             <!-- Inline telemetry values -->
             <div class="telemetry-inline-row">
-
-              <div class="telemetry-item power-source-item" [class.power-source-item--ac]="metrics.powerOnAc" [class.power-source-item--dc]="!metrics.powerOnAc" title="Windows power source (AC adapter)">
-                <span class="limit-dot" [style.background]="metrics.powerOnAc ? '#22c55e' : '#f59e0b'" style="width:5px; height:5px;"></span>
-                <span class="lbl">PWR:</span>
-                <span class="val">{{ metrics.powerSourceLabel || (metrics.powerOnAc ? 'AC' : 'Battery') }}</span>
-                <span class="limit-val" *ngIf="metrics.batteryPercent <= 100" style="font-size: 11px; color: #888; margin-left: 2px;">{{ metrics.batteryPercent }}%</span>
-              </div>
-              <span class="telemetry-divider">|</span>
-              
-             <div class="telemetry-item" *ngIf="metrics.gpuAvailable && metrics.gpuTemp > 0" title="NVIDIA GPU core">
-                <span class="limit-dot" style="background:#76b900; width:5px; height:5px;"></span>
-                <span class="lbl">GPU:</span>
-                <span class="val">{{ metrics.gpuTemp | number:'1.0-0' }}°C</span>
-                <span class="limit-val" style="font-size: 11px; color: #888; margin-left: 2px;">{{ metrics.gpuPower | number:'1.0-0' }}W</span>
-              </div>
-              <span class="telemetry-divider" *ngIf="metrics.gpuAvailable && metrics.gpuTemp > 0">|</span>
-             <div class="telemetry-item" *ngIf="metrics.dgpuSkin > 0" (click)="toggleLine('dgpuSkin')" title="Toggle graph line" [style.opacity]="showLine.dgpuSkin ? 1 : 0.65">
-                <span class="limit-dot" style="background:#06b6d4; width:5px; height:5px;" [class.dot--hidden]="!showLine.dgpuSkin"></span>
-                <span class="lbl">dGPU:</span>
-                <span class="val">{{ metrics.dgpuSkin | number:'1.0-0' }}°C</span>
-              </div>
-              <span class="telemetry-divider" *ngIf="metrics.dgpuSkin > 0">|</span>
               <div class="telemetry-item" (click)="toggleLine('temp')" title="Toggle graph line" [style.opacity]="showLine.temp ? 1 : 0.65">
                 <span class="limit-dot" style="background:#ef4444; width:5px; height:5px;" [class.dot--hidden]="!showLine.temp"></span>
                 <span class="lbl">CORE:</span>
@@ -171,12 +151,18 @@ export interface ShowLineConfig {
                 <span class="monitor-peak" *ngIf="peakTemp > 0" [style.color]="metricColor(peakTemp, metrics.tempLimit)" style="font-size: 11px; font-weight: 600; margin-left: 4px;">↑{{ peakTemp }}°C</span>
               </div>
               <span class="telemetry-divider">|</span>
-              
 
-               <div class="telemetry-item" (click)="toggleLine('apuSkin')" title="Toggle graph line" [style.opacity]="showLine.apuSkin ? 1 : 0.65">
+              <div class="telemetry-item" (click)="toggleLine('apuSkin')" title="Toggle graph line" [style.opacity]="showLine.apuSkin ? 1 : 0.65">
                 <span class="limit-dot" style="background:#a855f7; width:5px; height:5px;" [class.dot--hidden]="!showLine.apuSkin"></span>
                 <span class="lbl">APU:</span>
                 <span class="val">{{ metrics.apuSkin | number:'1.0-0' }}°C</span>
+              </div>
+              <span class="telemetry-divider" *ngIf="metrics.dgpuSkin > 0">|</span>
+
+              <div class="telemetry-item" *ngIf="metrics.dgpuSkin > 0" (click)="toggleLine('dgpuSkin')" title="Toggle graph line" [style.opacity]="showLine.dgpuSkin ? 1 : 0.65">
+                <span class="limit-dot" style="background:#06b6d4; width:5px; height:5px;" [class.dot--hidden]="!showLine.dgpuSkin"></span>
+                <span class="lbl">dGPU:</span>
+                <span class="val">{{ metrics.dgpuSkin | number:'1.0-0' }}°C</span>
               </div>
             </div>
 
@@ -202,7 +188,7 @@ export interface ShowLineConfig {
                   <line *ngFor="let t of tempTickData" x1="294" [attr.y1]="t.y" x2="300" [attr.y2]="t.y" class="y-tick-line" />
                   <!-- Core Target Throttle Limit Grid Line -->
                   <line x1="0" [attr.y1]="getTempY(metrics.tempLimit)" x2="300" [attr.y2]="getTempY(metrics.tempLimit)" class="limit-line limit-line-temp" />
-                  
+
                   <!-- Area & Line Paths -->
                   <path *ngIf="showLine.temp" [attr.d]="coreAreaPath" fill="url(#coreGrad)"></path>
                   <path *ngIf="showLine.temp" [attr.d]="coreLinePath" stroke="#ef4444" stroke-width="1.5" fill="none" stroke-linecap="round"></path>
@@ -223,8 +209,8 @@ export interface ShowLineConfig {
             </div>
           </div>
 
-          <!-- COLUMN 3: ACTIVE FAN SPEED -->
-          <div class="monitor-seg monitor-seg--half font-sans">
+          <!-- COLUMN 2: ACTIVE FAN SPEED -->
+          <div class="monitor-seg monitor-seg--fan font-sans">
             <div class="monitor-header">
               <span class="monitor-label">Active Fan Speed</span>
               <div class="time-controls">
@@ -283,6 +269,85 @@ export interface ShowLineConfig {
                  </div>
                </div>
              </div>
+          </div>
+
+          <!-- COLUMN 3: NVIDIA GPU -->
+          <div class="monitor-seg monitor-seg--gpu font-sans">
+            <div class="monitor-header">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span class="monitor-label">NVIDIA GPU</span>
+                <span class="brand-badge badge-nvidia" *ngIf="metrics.gpuAvailable">GEFORCE</span>
+              </div>
+              <div class="time-controls">
+                <button class="pill-btn" [class.active]="timeWindow === '60s'" (click)="selectTimeWindow('60s')">60s</button>
+                <button class="pill-btn" [class.active]="timeWindow === '2min'" (click)="selectTimeWindow('2min')">2min</button>
+                <div class="time-pill-custom" [class.active]="timeWindow === 'custom'">
+                  <button class="arrow-btn" (click)="adjustCustomMin(-1, $event)">&lt;</button>
+                  <span class="custom-lbl" (click)="selectCustomWindow()">{{ customMin }}m</span>
+                  <button class="arrow-btn" (click)="adjustCustomMin(1, $event)">&gt;</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Inline telemetry values -->
+            <div class="telemetry-inline-row">
+              <div class="telemetry-item" (click)="toggleLine('gpuTemp')" title="Toggle graph line" [style.opacity]="showLine.gpuTemp ? 1 : 0.65">
+                <span class="limit-dot" style="background:#76b900; width:5px; height:5px;" [class.dot--hidden]="!showLine.gpuTemp"></span>
+                <span class="lbl">GPU:</span>
+                <span class="val">{{ (metrics.gpuTemp || 0) | number:'1.0-0' }}°C</span>
+              </div>
+              <span class="telemetry-divider">|</span>
+              <div class="telemetry-item" (click)="toggleLine('gpuPower')" title="Toggle graph line" [style.opacity]="showLine.gpuPower ? 1 : 0.65">
+                <span class="limit-dot" style="background:#06b6d4; width:5px; height:5px;" [class.dot--hidden]="!showLine.gpuPower"></span>
+                <span class="lbl">PWR:</span>
+                <span class="val">{{ (metrics.gpuPower || 0) | number:'1.0-0' }}W</span>
+              </div>
+              <span class="telemetry-divider">|</span>
+              <div class="telemetry-item" title="GPU Core Clock">
+                <span class="lbl">CLK:</span>
+                <span class="val">{{ metrics.gpuClock || 0 }}</span>
+                <span class="limit-val" style="font-size: 10px; color: #888; margin-left: 1px;">MHz</span>
+              </div>
+            </div>
+
+            <!-- Real-time SVG NVIDIA GPU Graph -->
+            <div class="graph-wrap">
+              <div class="graph-container" style="position: relative;">
+                <!-- Absolute HTML Axis Labels Overlay -->
+                <div class="graph-y-axis" [style.opacity]="(showLine.gpuTemp || showLine.gpuPower) ? 1 : 0.5" style="display: block; position: absolute; inset: 0; left: 26px !important; padding: 6px 0;">
+                  <span class="axis-val" style="position: absolute; top: 6px; font-size: 9.5px;">100°C</span>
+                  <span class="axis-val" style="position: absolute; transform: translateY(-50%); transition: top 500ms ease; font-weight: 500; font-size: 14px; left: 33px; color: #ffff41ff; background: rgba(18, 18, 18, 0.85); border: 1px solid rgba(118, 185, 0, 0.2); border-radius: 4px; padding: 2px 6px; box-shadow: 0 2px 5px rgba(0,0,0,0.5); backdrop-filter: blur(2px); text-decoration: overline;" [style.top.%]="gpuMidLabelPos">{{ gpuMidLabel }}</span>
+                  <span class="axis-val" style="position: absolute; bottom: 6px; font-size: 9.5px;">30°C</span>
+                </div>
+
+                <svg class="monitor-graph" viewBox="0 0 300 60" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="gpuTempStripGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#76b900" stop-opacity="0.22"></stop>
+                      <stop offset="100%" stop-color="#76b900" stop-opacity="0"></stop>
+                    </linearGradient>
+                  </defs>
+                  <!-- Y-axis tick marks every 10°C -->
+                  <line *ngFor="let t of tempTickData" x1="0" [attr.y1]="t.y" x2="6" [attr.y2]="t.y" class="y-tick-line" />
+                  <line *ngFor="let t of tempTickData" x1="294" [attr.y1]="t.y" x2="300" [attr.y2]="t.y" class="y-tick-line" />
+
+                  <!-- Area & Line Paths -->
+                  <path *ngIf="showLine.gpuTemp" [attr.d]="gpuTempAreaPath" fill="url(#gpuTempStripGrad)"></path>
+                  <path *ngIf="showLine.gpuTemp" [attr.d]="gpuTempLinePath" stroke="#76b900" stroke-width="1.5" fill="none" stroke-linecap="round"></path>
+                  <path *ngIf="showLine.gpuPower" [attr.d]="gpuPowerLinePath" stroke="#06b6d4" stroke-width="1.2" fill="none" stroke-linecap="round" style="opacity: 0.9;"></path>
+                </svg>
+
+                <!-- Left Tick Labels Overlay -->
+                <div class="graph-tick-labels-overlay" aria-hidden="true">
+                  <span *ngFor="let t of tempTickData" class="gtick-lbl" [style.top.%]="(t.y / 60) * 100">{{ t.label }}</span>
+                </div>
+
+                <!-- Right Tick Labels Overlay -->
+                <div class="graph-tick-labels-overlay graph-tick-labels-overlay--right" aria-hidden="true">
+                  <span *ngFor="let t of tempTickData" class="gtick-lbl gtick-lbl--right" [style.top.%]="(t.y / 60) * 100">{{ t.label }}</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -364,6 +429,31 @@ export interface ShowLineConfig {
               </defs>
               <path *ngIf="showLine.fan" [attr.d]="fanAreaPath" fill="url(#fanGradCompact)"></path>
               <path *ngIf="showLine.fan" [attr.d]="fanLinePath" stroke="#3b82f6" stroke-width="1.5" fill="none" stroke-linecap="round"></path>
+            </svg>
+          </div>
+        </div>
+
+        <!-- NVIDIA GPU -->
+        <div class="monitor-compact-seg" *ngIf="metrics.gpuAvailable">
+          <div class="monitor-compact-title-row">
+            <span class="monitor-compact-lbl">NVIDIA GPU</span>
+          </div>
+          <div class="graph-container graph-container--compact">
+            <div class="graph-y-axis" [style.opacity]="showLine.gpuTemp ? 1 : 0.5">
+              <span class="axis-val">100°C</span>
+              <span class="axis-val">{{ gpuMidLabel }}</span>
+              <span class="axis-val">30°C</span>
+            </div>
+            <svg class="monitor-graph" viewBox="0 0 300 60" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="gpuGradCompact" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#76b900" stop-opacity="0.18"></stop>
+                  <stop offset="100%" stop-color="#76b900" stop-opacity="0"></stop>
+                </linearGradient>
+              </defs>
+              <path *ngIf="showLine.gpuTemp" [attr.d]="gpuTempAreaPath" fill="url(#gpuGradCompact)"></path>
+              <path *ngIf="showLine.gpuTemp" [attr.d]="gpuTempLinePath" stroke="#76b900" stroke-width="1.5" fill="none" stroke-linecap="round"></path>
+              <path *ngIf="showLine.gpuPower" [attr.d]="gpuPowerLinePath" stroke="#06b6d4" stroke-width="1.2" fill="none" stroke-linecap="round" style="opacity: 0.85;"></path>
             </svg>
           </div>
         </div>
@@ -452,6 +542,18 @@ export interface ShowLineConfig {
     .monitor-seg--half {
       width: 50%;
       flex: 1;
+    }
+    .monitor-seg--thermal {
+      flex: 1.1 1 0;
+      min-width: 0;
+    }
+    .monitor-seg--fan {
+      flex: 0.8 1 0;
+      min-width: 0;
+    }
+    .monitor-seg--gpu {
+      flex: 1.1 1 0;
+      min-width: 0;
     }
     .monitor-header {
       display: flex;
@@ -924,6 +1026,9 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     apuSkin: number;
     dgpuSkin: number;
     fan: number;
+    gpuTemp: number;
+    gpuPower: number;
+    gpuClock: number;
   }[] = [];
 
   private lastAverageCalcTime: number = 0;
@@ -938,6 +1043,10 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
   private cachedAverageFan: string = '~0 RPM';
   private cachedAverageFanValueRaw: number = 0;
 
+  private lastGpuAverageCalcTime: number = 0;
+  cachedAverageGpuTemp: string = '~0°C';
+  cachedAverageGpuTempValueRaw: number = 30;
+
   // Toggle Visibility Map for Graph lines (typed strongly to prevent TS4111)
   showLine: ShowLineConfig = {
     fastPpt: true,
@@ -946,7 +1055,9 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     temp: true,
     apuSkin: true,
     dgpuSkin: true,
-    fan: true
+    fan: true,
+    gpuTemp: true,
+    gpuPower: true
   };
 
   // Graph Path Strings
@@ -960,6 +1071,9 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
   dgpuLinePath: string = '';
   fanLinePath: string = '';
   fanAreaPath: string = '';
+  gpuTempLinePath: string = '';
+  gpuTempAreaPath: string = '';
+  gpuPowerLinePath: string = '';
 
   private smoothed = {
     fastPpt: 0,
@@ -968,7 +1082,10 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     temp: 0,
     apuSkin: 0,
     dgpuSkin: 0,
-    fan: 0
+    fan: 0,
+    gpuTemp: 0,
+    gpuPower: 0,
+    gpuClock: 0
   };
 
   private smoothInterval: any;
@@ -989,7 +1106,7 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
   // Resets graph history, EMA state, and all SVG paths — called by bezel refresh
   public resetGraph() {
     this.history = [];
-    this.smoothed = { fastPpt: 0, slowPpt: 0, stapm: 0, temp: 0, apuSkin: 0, dgpuSkin: 0, fan: 0 };
+    this.smoothed = { fastPpt: 0, slowPpt: 0, stapm: 0, temp: 0, apuSkin: 0, dgpuSkin: 0, fan: 0, gpuTemp: 0, gpuPower: 0, gpuClock: 0 };
     this.fastLinePath = '';
     this.fastAreaPath = '';
     this.slowLinePath = '';
@@ -1000,6 +1117,9 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     this.dgpuLinePath = '';
     this.fanLinePath = '';
     this.fanAreaPath = '';
+    this.gpuTempLinePath = '';
+    this.gpuTempAreaPath = '';
+    this.gpuPowerLinePath = '';
   }
 
   get peakPower(): number {
@@ -1107,6 +1227,31 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     return Math.max(15, Math.min(85, pct));
   }
 
+  get gpuMidLabel(): string {
+    return this.cachedAverageGpuTemp;
+  }
+
+  get gpuMidLabelPos(): number {
+    const minTemp = 30;
+    const maxTemp = 100;
+    const range = maxTemp - minTemp;
+    const avg = this.cachedAverageGpuTempValueRaw || (minTemp + range / 2);
+    const pct = (this.getGpuTempY(avg) / 60) * 100;
+    return Math.max(15, Math.min(85, pct));
+  }
+
+  getGpuTempY(val: number): number {
+    const minTemp = 30;
+    const maxTemp = 100;
+    const range = maxTemp - minTemp;
+    return 60 - ((val - minTemp) / range) * 60;
+  }
+
+  getGpuPowerY(val: number): number {
+    const maxPower = 100;
+    return 60 - (val / maxPower) * 60;
+  }
+
   // Y-axis tick data for temperature graph: one tick every 10°C
   get tempTickData(): { y: number, label: string }[] {
     const minTemp = 30;
@@ -1199,6 +1344,9 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
       this.smoothed.apuSkin = target.apuSkin || 30;
       this.smoothed.dgpuSkin = target.dgpuSkin || 0;
       this.smoothed.fan = target.activeFanLevel || 0;
+      this.smoothed.gpuTemp = target.gpuTemp || 30;
+      this.smoothed.gpuPower = target.gpuPower || 0;
+      this.smoothed.gpuClock = target.gpuClock || 0;
     }
 
     // Exponential Moving Average filter tracking target values at 200ms tick
@@ -1211,6 +1359,9 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     this.smoothed.apuSkin = this.smoothed.apuSkin * (1 - alpha) + (target.apuSkin || 30) * alpha;
     this.smoothed.dgpuSkin = this.smoothed.dgpuSkin * (1 - alpha) + (target.dgpuSkin || 0) * alpha;
     this.smoothed.fan = this.smoothed.fan * (1 - alpha) + (target.activeFanLevel || 0) * alpha;
+    this.smoothed.gpuTemp = this.smoothed.gpuTemp * (1 - alpha) + (target.gpuTemp || 30) * alpha;
+    this.smoothed.gpuPower = this.smoothed.gpuPower * (1 - alpha) + (target.gpuPower || 0) * alpha;
+    this.smoothed.gpuClock = this.smoothed.gpuClock * (1 - alpha) + (target.gpuClock || 0) * alpha;
 
     const now = Date.now();
     this.history.push({
@@ -1221,7 +1372,10 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
       temp: this.smoothed.temp,
       apuSkin: this.smoothed.apuSkin,
       dgpuSkin: this.smoothed.dgpuSkin,
-      fan: this.smoothed.fan
+      fan: this.smoothed.fan,
+      gpuTemp: this.smoothed.gpuTemp,
+      gpuPower: this.smoothed.gpuPower,
+      gpuClock: this.smoothed.gpuClock
     });
 
     // Prune entries older than 15 minutes (900000 ms)
@@ -1260,6 +1414,13 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
       const rpm = this.getRpm(avgFan);
       const roundedRpm = Math.round(rpm / 100) * 100;
       this.cachedAverageFan = `${roundedRpm} RPM`;
+
+      // GPU Temp average
+      const sumGpuTemp = visiblePoints.reduce((acc, pt) => acc + (pt.gpuTemp || 30), 0);
+      const avgGpuTemp = sumGpuTemp / visiblePoints.length;
+      const roundedAvgGpuTemp = Math.round(avgGpuTemp);
+      this.cachedAverageGpuTempValueRaw = roundedAvgGpuTemp;
+      this.cachedAverageGpuTemp = `${roundedAvgGpuTemp}°C`;
     }
 
     let fastCoords: { x: number; y: number }[] = [];
@@ -1269,6 +1430,8 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     let apuCoords: { x: number; y: number }[] = [];
     let dgpuCoords: { x: number; y: number }[] = [];
     let fanCoords: { x: number; y: number }[] = [];
+    let gpuTempCoords: { x: number; y: number }[] = [];
+    let gpuPowerCoords: { x: number; y: number }[] = [];
 
     if (visiblePoints.length === 1) {
       const pt = visiblePoints[0];
@@ -1281,6 +1444,8 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
         dgpuCoords = [{ x: 0, y: this.getTempY(pt.dgpuSkin) }, { x: 300, y: this.getTempY(pt.dgpuSkin) }];
       }
       fanCoords = [{ x: 0, y: this.getFanY(pt.fan) }, { x: 300, y: this.getFanY(pt.fan) }];
+      gpuTempCoords = [{ x: 0, y: this.getGpuTempY(pt.gpuTemp || 30) }, { x: 300, y: this.getGpuTempY(pt.gpuTemp || 30) }];
+      gpuPowerCoords = [{ x: 0, y: this.getGpuPowerY(pt.gpuPower || 0) }, { x: 300, y: this.getGpuPowerY(pt.gpuPower || 0) }];
     } else {
       for (const pt of visiblePoints) {
         const age = now - pt.timestamp;
@@ -1300,6 +1465,10 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
 
         // Fan speed
         fanCoords.push({ x, y: this.getFanY(pt.fan) });
+
+        // GPU
+        gpuTempCoords.push({ x, y: this.getGpuTempY(pt.gpuTemp || 30) });
+        gpuPowerCoords.push({ x, y: this.getGpuPowerY(pt.gpuPower || 0) });
       }
 
       // Sort
@@ -1310,6 +1479,8 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
       apuCoords.sort((a, b) => a.x - b.x);
       dgpuCoords.sort((a, b) => a.x - b.x);
       fanCoords.sort((a, b) => a.x - b.x);
+      gpuTempCoords.sort((a, b) => a.x - b.x);
+      gpuPowerCoords.sort((a, b) => a.x - b.x);
     }
 
     // Convert coords to SVG paths
@@ -1325,6 +1496,10 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
 
     this.fanLinePath = this.buildLinePath(fanCoords);
     this.fanAreaPath = this.buildAreaPath(fanCoords);
+
+    this.gpuTempLinePath = this.buildLinePath(gpuTempCoords);
+    this.gpuTempAreaPath = this.buildAreaPath(gpuTempCoords);
+    this.gpuPowerLinePath = this.buildLinePath(gpuPowerCoords);
   }
 
   private buildLinePath(coords: { x: number; y: number }[]): string {

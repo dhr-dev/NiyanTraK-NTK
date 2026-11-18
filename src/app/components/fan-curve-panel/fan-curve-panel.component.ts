@@ -1,10 +1,11 @@
-import { Component, OnInit, OnDestroy, DoCheck, inject, ElementRef, ViewChild, Output, EventEmitter } from '@angular/core';
+import { Component, OnInit, OnDestroy, DoCheck, inject, ElementRef, ViewChild, Output, EventEmitter, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { FanCurveService, SavedCurveSlot } from '../../fan-curve.service';
 import { RyzenService, FanCurvePoint } from '../../ryzen.service';
 import { invoke } from '@tauri-apps/api/core';
 import DEFAULT_PROFILES from '../../config/presets.json';
+import { ActionOverlayService } from '../../action-overlay.service';
 
 @Component({
   selector: 'app-fan-curve-panel',
@@ -76,13 +77,30 @@ import DEFAULT_PROFILES from '../../config/presets.json';
           </div>
 
           <div class="curve-bind-row">
-            <span class="saved-lbl">Bind core graph to profile</span>
-            <select class="bind-select" [ngModel]="coreBoundProfile" (ngModelChange)="bindCoreToProfile($event)" [disabled]="!activeCoreSlotName">
-              <option value="">None</option>
-              <option *ngFor="let p of profileOptions" [value]="p.name">{{ p.label }}</option>
-            </select>
+            <span class="saved-lbl">Bind core graph to profile:</span>
+            <div class="custom-select-container bind-select-container" [class.is-open]="coreDropdownOpen" [class.is-disabled]="!activeCoreSlotName" (click)="$event.stopPropagation()">
+              <div class="custom-select-trigger" [class.active]="coreDropdownOpen" [class.disabled]="!activeCoreSlotName" (click)="toggleCoreDropdown($event)">
+                <span>{{ getProfileLabel(coreBoundProfile) }}</span>
+                <svg class="custom-select-arrow" [class.open]="coreDropdownOpen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <div class="custom-select-dropdown" *ngIf="coreDropdownOpen">
+                <div class="custom-select-option"
+                     [class.selected]="!coreBoundProfile"
+                     (click)="selectCoreBound('')">
+                  None
+                </div>
+                <div class="custom-select-option"
+                     *ngFor="let p of profileOptions"
+                     [class.selected]="coreBoundProfile === p.name"
+                     (click)="selectCoreBound(p.name)">
+                  {{ p.label }}
+                </div>
+              </div>
+            </div>
             <span class="bind-hint" *ngIf="!activeCoreSlotName">Save or load a named graph first</span>
-            <span class="bind-hint bind-hint--ok" *ngIf="activeCoreSlotName">{{ activeCoreSlotName }}</span>
+            <span class="bind-hint bind-hint--ok" *ngIf="activeCoreSlotName">Active: {{ activeCoreSlotName }}</span>
           </div>
 
           <div class="graph-container">
@@ -214,13 +232,30 @@ import DEFAULT_PROFILES from '../../config/presets.json';
           </div>
 
           <div class="curve-bind-row">
-            <span class="saved-lbl">Bind skin graph to profile</span>
-            <select class="bind-select bind-select--skin" [ngModel]="skinBoundProfile" (ngModelChange)="bindSkinToProfile($event)" [disabled]="!activeSkinSlotName">
-              <option value="">None</option>
-              <option *ngFor="let p of profileOptions" [value]="p.name">{{ p.label }}</option>
-            </select>
+            <span class="saved-lbl">Bind skin graph to profile:</span>
+            <div class="custom-select-container bind-select-container bind-select-container--skin" [class.is-open]="skinDropdownOpen" [class.is-disabled]="!activeSkinSlotName" (click)="$event.stopPropagation()">
+              <div class="custom-select-trigger custom-select-trigger--skin" [class.active]="skinDropdownOpen" [class.disabled]="!activeSkinSlotName" (click)="toggleSkinDropdown($event)">
+                <span>{{ getProfileLabel(skinBoundProfile) }}</span>
+                <svg class="custom-select-arrow" [class.open]="skinDropdownOpen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <div class="custom-select-dropdown custom-select-dropdown--skin" *ngIf="skinDropdownOpen">
+                <div class="custom-select-option"
+                     [class.selected]="!skinBoundProfile"
+                     (click)="selectSkinBound('')">
+                  None
+                </div>
+                <div class="custom-select-option"
+                     *ngFor="let p of profileOptions"
+                     [class.selected]="skinBoundProfile === p.name"
+                     (click)="selectSkinBound(p.name)">
+                  {{ p.label }}
+                </div>
+              </div>
+            </div>
             <span class="bind-hint" *ngIf="!activeSkinSlotName">Save or load a named graph first</span>
-            <span class="bind-hint bind-hint--ok" *ngIf="activeSkinSlotName">{{ activeSkinSlotName }}</span>
+            <span class="bind-hint bind-hint--ok skin-hint--ok" *ngIf="activeSkinSlotName">Active: {{ activeSkinSlotName }}</span>
           </div>
 
           <div class="graph-container graph-container--skin">
@@ -855,21 +890,111 @@ import DEFAULT_PROFILES from '../../config/presets.json';
       padding: 0 4px 8px;
       flex-wrap: wrap;
     }
-    .bind-select {
-      background: #1e1e1e;
-      border: 1px solid #333;
-      color: #e0e0e0;
-      border-radius: 6px;
+    .bind-select-container {
+      position: relative;
+      min-width: 155px;
+    }
+    .bind-select-container.is-disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+    .custom-select-trigger {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(24, 26, 32, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 7px;
+      padding: 5px 10px;
       font-size: 11.5px;
       font-weight: 600;
-      padding: 4px 8px;
-      min-width: 140px;
+      color: #e2e8f0;
+      cursor: pointer;
+      transition: all 150ms ease;
     }
-    .bind-select:disabled {
-      opacity: 0.45;
+    .custom-select-trigger:hover:not(.disabled) {
+      border-color: rgba(59, 130, 246, 0.5);
+      background: rgba(30, 34, 42, 0.98);
     }
-    .bind-select--skin {
-      border-color: rgba(16, 185, 129, 0.35);
+    .custom-select-trigger.active {
+      border-color: #3b82f6;
+      box-shadow: 0 0 8px rgba(59, 130, 246, 0.25);
+    }
+    .custom-select-trigger--skin.active {
+      border-color: #10b981;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.25);
+    }
+    .custom-select-trigger.disabled {
+      cursor: not-allowed;
+    }
+    .custom-select-arrow {
+      width: 13px;
+      height: 13px;
+      color: #94a3b8;
+      transition: transform 150ms ease;
+      flex-shrink: 0;
+    }
+    .custom-select-arrow.open {
+      transform: rotate(180deg);
+      color: #3b82f6;
+    }
+    .custom-select-trigger--skin .custom-select-arrow.open {
+      color: #10b981;
+    }
+    .custom-select-dropdown {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      min-width: 165px;
+      background: rgba(20, 22, 28, 0.98);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 4px;
+      z-index: 200;
+      max-height: 200px;
+      overflow-y: auto;
+      backdrop-filter: blur(16px);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      animation: dropdown-fade-in 140ms ease-out;
+    }
+    @keyframes dropdown-fade-in {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .custom-select-dropdown::-webkit-scrollbar {
+      width: 4px;
+    }
+    .custom-select-dropdown::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+    }
+    .custom-select-option {
+      padding: 5px 9px;
+      border-radius: 5px;
+      color: #94a3b8;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 120ms ease;
+    }
+    .custom-select-option:hover {
+      background: rgba(59, 130, 246, 0.15);
+      color: #ffffff;
+    }
+    .custom-select-dropdown--skin .custom-select-option:hover {
+      background: rgba(16, 185, 129, 0.15);
+    }
+    .custom-select-option.selected {
+      background: #1a2a3a;
+      color: #3b82f6;
+      font-weight: 600;
+      border: 1px solid rgba(59, 130, 246, 0.25);
+    }
+    .custom-select-dropdown--skin .custom-select-option.selected {
+      background: #132a24;
+      color: #10b981;
+      border-color: rgba(16, 185, 129, 0.25);
     }
     .bind-hint {
       font-size: 11px;
@@ -877,6 +1002,10 @@ import DEFAULT_PROFILES from '../../config/presets.json';
     }
     .bind-hint--ok {
       color: #93c5fd;
+      font-weight: 600;
+    }
+    .skin-hint--ok {
+      color: #6ee7b7;
       font-weight: 600;
     }
     .saved-curves-slots {
@@ -1223,8 +1352,11 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   activeSkinSlotName = '';
   coreBoundProfile = '';
   skinBoundProfile = '';
+  coreDropdownOpen = false;
+  skinDropdownOpen = false;
   profileOptions: { name: string; label: string }[] = [...DEFAULT_PROFILES.map((p: any) => ({ name: p.name, label: p.label }))];
   private profileFanBindings: Record<string, { coreCurve?: string; skinCurve?: string }> = {};
+  private actionOverlay = inject(ActionOverlayService);
 
   @Output() showToast = new EventEmitter<{ message: string; type: 'success' | 'error' | 'info' }>();
   @Output() unsavedChanges = new EventEmitter<boolean>();
@@ -1905,6 +2037,42 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     });
   }
 
+  getProfileLabel(profileName: string): string {
+    if (!profileName) return 'None';
+    const found = this.profileOptions.find(p => p.name === profileName);
+    return found ? found.label : profileName;
+  }
+
+  toggleCoreDropdown(event?: Event) {
+    if (event) event.stopPropagation();
+    if (!this.activeCoreSlotName) return;
+    this.coreDropdownOpen = !this.coreDropdownOpen;
+    this.skinDropdownOpen = false;
+  }
+
+  toggleSkinDropdown(event?: Event) {
+    if (event) event.stopPropagation();
+    if (!this.activeSkinSlotName) return;
+    this.skinDropdownOpen = !this.skinDropdownOpen;
+    this.coreDropdownOpen = false;
+  }
+
+  selectCoreBound(profileName: string) {
+    this.coreDropdownOpen = false;
+    this.bindCoreToProfile(profileName);
+  }
+
+  selectSkinBound(profileName: string) {
+    this.skinDropdownOpen = false;
+    this.bindSkinToProfile(profileName);
+  }
+
+  @HostListener('document:click')
+  closeDropdowns() {
+    this.coreDropdownOpen = false;
+    this.skinDropdownOpen = false;
+  }
+
   async bindCoreToProfile(profileName: string) {
     if (!this.activeCoreSlotName) return;
     const previous = this.coreBoundProfile;
@@ -1917,6 +2085,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     } else if (previous) {
       this.profileFanBindings[previous] = { ...this.profileFanBindings[previous], coreCurve: '' };
     }
+    this.actionOverlay.show(profileName ? `Binding '${this.activeCoreSlotName}' to ${this.getProfileLabel(profileName)}...` : `Unbinding '${this.activeCoreSlotName}'...`);
     try {
       await this.persistBindings();
       this.showToast.emit({
@@ -1927,6 +2096,8 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       });
     } catch {
       this.showToast.emit({ message: 'Failed to save profile graph binding.', type: 'error' });
+    } finally {
+      await this.actionOverlay.hide(200);
     }
   }
 
@@ -1942,6 +2113,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     } else if (previous) {
       this.profileFanBindings[previous] = { ...this.profileFanBindings[previous], skinCurve: '' };
     }
+    this.actionOverlay.show(profileName ? `Binding '${this.activeSkinSlotName}' to ${this.getProfileLabel(profileName)}...` : `Unbinding '${this.activeSkinSlotName}'...`);
     try {
       await this.persistBindings();
       this.showToast.emit({
@@ -1952,6 +2124,8 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
       });
     } catch {
       this.showToast.emit({ message: 'Failed to save profile graph binding.', type: 'error' });
+    } finally {
+      await this.actionOverlay.hide(200);
     }
   }
 

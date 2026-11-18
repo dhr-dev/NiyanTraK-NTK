@@ -124,13 +124,17 @@ pub fn app_data_dir() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "windows")]
     {
         if let Ok(appdata) = std::env::var("APPDATA") {
-            let primary = std::path::PathBuf::from(&appdata).join("com.dhruvil.niyantrak");
+            let primary = std::path::PathBuf::from(&appdata).join("com.dhrdev.niyantrak");
             if primary.exists() {
                 return Some(primary);
             }
-            let legacy = std::path::PathBuf::from(&appdata).join("niyantrak");
+            let legacy = std::path::PathBuf::from(&appdata).join("com.dhruvil.niyantrak");
             if legacy.exists() {
                 return Some(legacy);
+            }
+            let older_legacy = std::path::PathBuf::from(&appdata).join("niyantrak");
+            if older_legacy.exists() {
+                return Some(older_legacy);
             }
             return Some(primary);
         }
@@ -303,9 +307,24 @@ pub fn apply_resolved(profile: &ResolvedProfile, smart_fan: &mut SmartFanConfig)
         fan_level = seed;
         smart_enabled = true;
         fan_enabled = true;
+    } else if profile.fan_mode == "smart" || profile.fan_mode == "smart-auto" {
+        smart_fan.enabled = true;
+        let seed_temp = 65.0;
+        let mut seed = 8u32;
+        if smart_fan.use_core_curve && !smart_fan.points.is_empty() {
+            seed = seed.max(interpolate_fan_level(seed_temp, &smart_fan.points));
+        }
+        if smart_fan.use_skin_curve && !smart_fan.skin_points.is_empty() {
+            seed = seed.max(interpolate_fan_level(48.0, &smart_fan.skin_points));
+        }
+        let padded = format!("{:02}", seed);
+        apply_fan_mode(&format!("{}:{}", padded, padded));
+        fan_level = seed;
+        smart_enabled = true;
+        fan_enabled = true;
     } else {
         smart_fan.enabled = false;
-        let cmd = if profile.fan_level == 0 || profile.fan_mode == "auto" {
+        let cmd = if profile.fan_level == 0 || profile.fan_mode == "auto" || profile.fan_mode == "hp-auto" {
             fan_enabled = false;
             "0:0".to_string()
         } else {

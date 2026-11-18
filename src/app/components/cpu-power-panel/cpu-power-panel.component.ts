@@ -1,12 +1,11 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
 
 @Component({
   selector: 'app-cpu-power-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, SkeletonLoaderComponent],
+  imports: [CommonModule, FormsModule],
   template: `
     <div class="card" [class.container-busy]="busy" [class.skeleton-active]="loading">
       <div class="card-header" style="display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 4px;">
@@ -39,15 +38,12 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
         </div>
       </div>
 
-      <!-- BOTTOM ROW: DUAL COLUMN THERMAL TARGETS (Side-by-Side with 16px Gap) -->
-      <div class="thermal-grid-row" style="display: flex; gap: 16px; margin-top: 6px;">
-        <div class="tdp-section thermal-col" style="flex: 1; background: rgba(0, 0, 0, 0.16); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 8px 10px;" [class.disabled-section]="isIntel">
+      <!-- BOTTOM ROW: DUAL THERMAL TARGETS (Compact rows that never wrap or balloon) -->
+      <div class="thermal-compact-container" [class.disabled-section]="isIntel">
+        <div class="tdp-section thermal-item">
           <div class="tdp-display-row">
-            <div class="tdp-mode-stack">
-              <span class="tdp-mode-badge">TEMP TARGET</span>
-              <span class="tdp-mode-sub">Thermal Limit</span>
-            </div>
-            <span class="tdp-value" style="font-size: 15px;">{{ isIntel ? '--' : tempLimit + '°C' }}</span>
+            <span class="tdp-mode-badge thermal-badge">TEMP TARGET</span>
+            <span class="thermal-value">{{ isIntel ? '--' : tempLimit + '°C' }}</span>
           </div>
           <input type="range" class="range-slider" id="temp-slider"
             min="50" max="95" step="1"
@@ -60,13 +56,10 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
           </div>
         </div>
 
-        <div class="tdp-section thermal-col" style="flex: 1; background: rgba(0, 0, 0, 0.16); border: 1px solid rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 8px 10px;" [class.disabled-section]="isIntel">
+        <div class="tdp-section thermal-item">
           <div class="tdp-display-row">
-            <div class="tdp-mode-stack">
-              <span class="tdp-mode-badge" style="background: rgba(16, 185, 129, 0.12); color: #10b981;">SKIN TEMP</span>
-              <span class="tdp-mode-sub">Skin Limit</span>
-            </div>
-            <span class="tdp-value" style="font-size: 15px; color: #6ea8fe; text-shadow: 0 0 12px rgba(16, 185, 129, 0.25);">{{ isIntel ? '--' : skinTempLimit + '°C' }}</span>
+            <span class="tdp-mode-badge thermal-badge skin-badge">SKIN TEMP</span>
+            <span class="thermal-value skin-val">{{ isIntel ? '--' : skinTempLimit + '°C' }}</span>
           </div>
           <input type="range" class="range-slider" id="skin-temp-slider"
             min="35" max="65" step="1"
@@ -86,18 +79,17 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
     .card {
       position: relative;
       z-index: 1;
-      /* Frost: near-transparent base + high brightness push on blur to make glass visible */
       background: rgba(255, 255, 255, 0.04);
       backdrop-filter: blur(28px) brightness(1.08) saturate(160%);
       -webkit-backdrop-filter: blur(28px) brightness(1.08) saturate(160%);
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 14px;
-      padding: 12px 14px;
+      padding: 8px 10px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 6px;
       height: 100%;
-      min-height: 240px;
+      min-height: 200px;
       box-sizing: border-box;
       box-shadow:
         0 8px 32px 0 rgba(0, 0, 0, 0.5),
@@ -150,35 +142,45 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
     .card > * { position: relative; z-index: 1; }
     .section-title { font-size: 13px; font-weight: 600; color: #fff; letter-spacing: 0.02em; }
 
-    /* ─── APPLY BUTTON ─── */
+    /* ─── APPLY BUTTON (Unified with GPU panel) ─── */
     .apply-btn-inline {
-      background: rgba(59, 130, 246, 0.12);
-      border: 1px solid rgba(59, 130, 246, 0.35);
+      height: 24px;
+      padding: 0 12px;
       border-radius: 6px;
-      color: #3b82f6;
-      font-size: 11px;
-      font-weight: 600;
-      padding: 3px 10px;
-      transition: all 200ms ease;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
       cursor: pointer;
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: all 180ms cubic-bezier(0.4, 0, 0.2, 1);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
     }
     .apply-btn-inline:hover:not(:disabled) {
-      background: rgba(59, 130, 246, 0.22);
-      border-color: rgba(59, 130, 246, 0.5);
-      color: #60a5fa;
-      box-shadow: 0 2px 8px rgba(59, 130, 246, 0.2);
+      background: rgba(249, 115, 22, 0.22);
+      border-color: rgba(249, 115, 22, 0.6);
+      color: #f97316;
+      box-shadow: 0 0 12px rgba(249, 115, 22, 0.35);
+      transform: translateY(-1px);
     }
     .apply-btn-inline:active:not(:disabled) {
-      transform: scale(0.96);
+      transform: translateY(0) scale(0.96);
     }
     .apply-btn-inline:disabled {
-      opacity: 0.3;
+      opacity: 0.35;
       cursor: not-allowed;
+      pointer-events: none;
     }
 
-    /* ─── SLIDER ─── */
+    /* ─── SLIDER (Ryzen / AMD warm orange-crimson) ─── */
     .range-slider {
       -webkit-appearance: none;
       appearance: none;
@@ -187,7 +189,8 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       border-radius: 9999px;
       background: linear-gradient(
         to right,
-        #3b82f6 var(--fill-pct, 0%),
+        #f97316 0%,
+        #ef4444 var(--fill-pct, 0%),
         rgba(255, 255, 255, 0.08) var(--fill-pct, 0%)
       );
       box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -201,22 +204,22 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       width: 18px; height: 18px;
       border-radius: 50%;
       background: #fff;
-      border: 2px solid #3b82f6;
+      border: 2px solid #f97316;
       cursor: pointer;
       transition: transform 150ms ease, box-shadow 150ms ease;
       position: relative;
       z-index: 1;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(59, 130, 246, 0.35);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(249, 115, 22, 0.35);
     }
     .range-slider::-webkit-slider-thumb:hover {
       transform: scale(1.15);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(59, 130, 246, 0.2);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 0 4px rgba(249, 115, 22, 0.25);
     }
     .range-slider::-moz-range-thumb {
       width: 18px; height: 18px;
       border-radius: 50%;
       background: #fff;
-      border: 2px solid #3b82f6;
+      border: 2px solid #f97316;
       cursor: pointer;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
     }
@@ -243,23 +246,78 @@ import { SkeletonLoaderComponent } from '../loader/skeleton-loader.component';
       pointer-events: none;
     }
 
-    .tdp-section { display: flex; flex-direction: column; gap: 4px; }
+    .tdp-section { display: flex; flex-direction: column; gap: 3px; }
     .tdp-display-row { display: flex; align-items: center; justify-content: space-between; }
     .tdp-mode-stack { display: flex; flex-direction: column; gap: 1px; }
-    .tdp-mode-badge { font-size: 10px; font-weight: 700; color: #3b82f6; background: rgba(59, 130, 246, 0.1); padding: 2px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.08em; display: inline-block; width: fit-content; }
-    .tdp-mode-sub { font-size: 11px; color: #aaa; font-style: italic; }
-    .tdp-value { font-size: 20px; font-weight: 600; color: #fff; line-height: 1; text-shadow: 0 0 12px rgba(59, 130, 246, 0.25); }
-    .tdp-range-labels { display: flex; justify-content: space-between; font-size: 11px; color: #bbb; }
+    .tdp-mode-badge { font-size: 9.5px; font-weight: 700; color: #f97316; background: rgba(249, 115, 22, 0.12); border: 1px solid rgba(249, 115, 22, 0.25); padding: 2px 6px; border-radius: 4px; text-transform: uppercase; letter-spacing: 0.08em; display: inline-block; width: fit-content; }
+    .tdp-mode-sub { font-size: 10px; color: #aaa; font-style: italic; }
+    .tdp-value { font-size: 17px; font-weight: 600; color: #fff; line-height: 1; text-shadow: 0 0 12px rgba(249, 115, 22, 0.35); }
+    .tdp-range-labels { display: flex; justify-content: space-between; font-size: 9.5px; color: #bbb; }
+
+    /* ─── COMPACT THERMAL DUAL ROW ─── */
+    .thermal-compact-container {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: 1px;
+      background: rgba(0, 0, 0, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 8px;
+      padding: 5px 8px;
+    }
+    .thermal-badge {
+      font-size: 8.5px;
+      padding: 1px 5px;
+      color: #ef4444;
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.25);
+    }
+    #temp-slider {
+      background: linear-gradient(
+        to right,
+        #f59e0b 0%,
+        #ef4444 var(--fill-pct, 0%),
+        rgba(255, 255, 255, 0.08) var(--fill-pct, 0%)
+      );
+    }
+    #temp-slider::-webkit-slider-thumb {
+      border-color: #ef4444;
+    }
+    .skin-badge {
+      background: rgba(16, 185, 129, 0.12);
+      color: #10b981;
+      border-color: rgba(16, 185, 129, 0.25);
+    }
+    #skin-temp-slider {
+      background: linear-gradient(
+        to right,
+        #06b6d4 0%,
+        #10b981 var(--fill-pct, 0%),
+        rgba(255, 255, 255, 0.08) var(--fill-pct, 0%)
+      );
+    }
+    #skin-temp-slider::-webkit-slider-thumb {
+      border-color: #10b981;
+    }
+    .thermal-value {
+      font-size: 13px;
+      font-weight: 600;
+      color: #fff;
+    }
+    .skin-val {
+      color: #6ea8fe;
+      text-shadow: 0 0 10px rgba(16, 185, 129, 0.25);
+    }
     .container-busy {
       pointer-events: none !important;
       opacity: 0.65 !important;
       cursor: wait !important;
     }
     @media (max-width: 750px) {
-      .tdp-value { font-size: 20px !important; }
-      .tdp-mode-sub { font-size: 10px !important; }
+      .tdp-value { font-size: 17px !important; }
+      .tdp-mode-sub { font-size: 9.5px !important; }
       .section-title { font-size: 11px !important; }
-      .apply-btn-inline { font-size: 9px !important; padding: 2px 6px !important; }
+      .apply-btn-inline { font-size: 9.5px !important; height: 22px !important; padding: 0 8px !important; }
     }
   `]
 })

@@ -120,13 +120,17 @@ fn get_standalone_config_path() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "windows")]
     {
         if let Ok(appdata) = std::env::var("APPDATA") {
-            let path = std::path::PathBuf::from(&appdata).join("com.dhruvil.niyantrak").join("app_config.toml");
+            let path = std::path::PathBuf::from(&appdata).join("com.dhrdev.niyantrak").join("app_config.toml");
             if path.exists() {
                 return Some(path);
             }
-            let legacy_path = std::path::PathBuf::from(&appdata).join("niyantrak").join("app_config.toml");
+            let legacy_path = std::path::PathBuf::from(&appdata).join("com.dhruvil.niyantrak").join("app_config.toml");
             if legacy_path.exists() {
                 return Some(legacy_path);
+            }
+            let older_legacy = std::path::PathBuf::from(&appdata).join("niyantrak").join("app_config.toml");
+            if older_legacy.exists() {
+                return Some(older_legacy);
             }
         }
     }

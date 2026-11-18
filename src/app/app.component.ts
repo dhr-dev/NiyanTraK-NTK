@@ -27,6 +27,9 @@ import { FanCurvePanelComponent } from './components/fan-curve-panel/fan-curve-p
 import { WarningModalComponent } from './components/warning-modal/warning-modal.component';
 import { AboutPanelComponent } from './components/about-panel/about-panel.component';
 import { SplashOverlayComponent } from './components/loader/splash-overlay.component';
+import { ActionOverlayComponent } from './components/loader/action-overlay.component';
+import { ConfirmDialogComponent } from './components/confirm-dialog/confirm-dialog.component';
+import { ActionOverlayService } from './action-overlay.service';
 
 @Component({
   selector: 'app-root',
@@ -50,7 +53,9 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
     FanCurvePanelComponent,
     WarningModalComponent,
     AboutPanelComponent,
-    SplashOverlayComponent
+    SplashOverlayComponent,
+    ActionOverlayComponent,
+    ConfirmDialogComponent
   ],
   template: `
     <ng-container *ngIf="isWidget; else fullAppShell">
@@ -165,23 +170,25 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
                 style="margin-bottom: 12px; display: block;"
               ></app-profiles-drawer>
 
-              <!-- QUICK CONTROL PAGE -->
+              <!-- QUICK CONTROL PAGE: 3-COLUMN SIDE-BY-SIDE LAYOUT -->
               <div *ngIf="activePage === 'quick'" class="page-quick">
-                <!-- FAN CONTROL CARD -->
-                <app-fan-control
-                  [loading]="isInitializing"
-                  [busy]="isFanBusy"
-                  [isHp]="systemInfo?.isHp ?? true"
-                  [mode]="fanMode"
-                  [level]="fanLevel"
-                  (modeChange)="setFanMode($event)"
-                  (levelChange)="fanLevel = $event"
-                  (apply)="applyFan()"
-                  (configureCurve)="changePage('fancurve')"
-                ></app-fan-control>
+                <!-- FAN CONTROL (Column 1) -->
+                <div class="quick-col quick-col--fan">
+                  <app-fan-control
+                    [loading]="isInitializing"
+                    [busy]="isFanBusy"
+                    [isHp]="systemInfo?.isHp ?? true"
+                    [mode]="fanMode"
+                    [level]="fanLevel"
+                    (modeChange)="setFanMode($event)"
+                    (levelChange)="fanLevel = $event"
+                    (apply)="applyFan()"
+                    (configureCurve)="changePage('fancurve')"
+                  ></app-fan-control>
+                </div>
 
-                <!-- RIGHT COLUMN: CPU Power limit stacked -->
-                <aside class="right-col">
+                <!-- CPU POWER (Column 2) -->
+                <div class="quick-col quick-col--cpu">
                   <app-cpu-power-panel
                     [loading]="isInitializing"
                     [busy]="isPowerBusy"
@@ -195,8 +202,11 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
                     (skinTempLimitChange)="cpuSkinTempLimit = $event; cpuMode = 'custom'; profileName = 'custom'"
                     (apply)="applyCustomTdp()"
                   ></app-cpu-power-panel>
+                </div>
+
+                <!-- GPU POWER (Column 3) -->
+                <div class="quick-col quick-col--gpu" *ngIf="showGpuPanel">
                   <app-gpu-power-panel
-                    *ngIf="showGpuPanel"
                     [loading]="isInitializing"
                     [busy]="isGpuBusy"
                     [available]="gpuTelemetry.available"
@@ -210,7 +220,7 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
                     (tgpModeChange)="onGpuTgpMode($event)"
                     (apply)="applyGpuClockLimit()"
                   ></app-gpu-power-panel>
-                </aside>
+                </div>
               </div>
 
               <!-- STRESS TEST DETAIL PAGE -->
@@ -243,6 +253,21 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
         </div><!-- /main-container -->
 
       </div>
+
+      <!-- Action Transitioning Loader Overlay -->
+      <app-action-overlay [active]="actionOverlay.active" [message]="actionOverlay.message"></app-action-overlay>
+
+      <!-- Custom Themed Confirmation Modal -->
+      <app-confirm-dialog
+        [isOpen]="confirmDialog.isOpen"
+        [title]="confirmDialog.title"
+        [message]="confirmDialog.message"
+        [confirmText]="confirmDialog.confirmText"
+        [cancelText]="confirmDialog.cancelText"
+        [danger]="confirmDialog.danger"
+        (confirmed)="onConfirmDialogConfirmed()"
+        (cancelled)="onConfirmDialogCancelled()"
+      ></app-confirm-dialog>
     </ng-template>
   `,
   styles: [`
@@ -301,20 +326,21 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
       flex: 1;
       min-height: 0;
       overflow-y: auto;
-      padding: 16px 59px 16px 16px;
+      padding: 12px 48px 12px 14px;
     }
     .viewport::-webkit-scrollbar { width: 4px; }
     .viewport::-webkit-scrollbar-track { background: transparent; }
     .viewport::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 9999px; }
 
-    /* ─── QUICK PAGE LAYOUT ─── */
-    .page-quick { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
-    app-fan-control { flex: 1; display: flex; flex-direction: column; }
-
-    /* ─── RIGHT COLUMN ─── */
-    .right-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
-    .right-col app-cpu-power-panel,
-    .right-col app-gpu-power-panel { flex: 1; display: flex; flex-direction: column; }
+    /* ─── QUICK PAGE 3-COLUMN SIDE-BY-SIDE LAYOUT ─── */
+    .page-quick { display: flex; flex-direction: row; gap: 12px; align-items: stretch; width: 100%; max-height: 215px; }
+    .quick-col { display: flex; flex-direction: column; }
+    .quick-col--fan { flex: 1.25 1 0; min-width: 310px; max-width: 450px; }
+    .quick-col--cpu { flex: 1 1 0; min-width: 200px; }
+    .quick-col--gpu { flex: 1 1 0; min-width: 200px; }
+    .quick-col app-fan-control,
+    .quick-col app-cpu-power-panel,
+    .quick-col app-gpu-power-panel { flex: 1; display: flex; flex-direction: column; height: 100%; }
 
     /* ─── TOASTER ─── */
     .toaster {
@@ -348,13 +374,23 @@ import { SplashOverlayComponent } from './components/loader/splash-overlay.compo
     .toast--error   .toast-icon { background: rgba(239,68,68,0.15);  color: #ef4444; }
     .toast--info    .toast-icon { background: rgba(59,130,246,0.15); color: #3b82f6; }
 
-    @media (max-width: 750px) {
+    @media (max-width: 580px) {
       .page-quick {
         flex-direction: column;
         align-items: stretch;
       }
+      .quick-col--fan {
+        flex: 1 1 auto;
+        max-width: none;
+        width: 100%;
+      }
+      .quick-col--cpu,
+      .quick-col--gpu {
+        min-width: 0;
+        width: 100%;
+      }
       .viewport {
-        padding: 8px 16px 16px 16px;
+        padding: 8px 14px 14px 14px;
       }
     }
   `]
@@ -363,11 +399,23 @@ export class AppComponent implements OnInit, OnDestroy {
   private ryzenService = inject(RyzenService);
   private gpuService = inject(GpuService);
   private fanCurveService = inject(FanCurveService);
+  public actionOverlay = inject(ActionOverlayService);
 
   @ViewChild(FanCurvePanelComponent) fanCurvePanel?: FanCurvePanelComponent;
   @ViewChild(MonitorStripComponent) monitorStrip?: MonitorStripComponent;
 
   private systemInfoService = inject(SystemInfoService);
+
+  // Custom Confirmation Dialog State
+  confirmDialog = {
+    isOpen: false,
+    title: '',
+    message: '',
+    confirmText: 'Confirm',
+    cancelText: 'Cancel',
+    danger: false,
+    action: null as (() => Promise<void> | void) | null
+  };
 
   // Initialization & Loading State
   isInitializing = true;
@@ -727,7 +775,7 @@ export class AppComponent implements OnInit, OnDestroy {
     // Pre-warm sticky layout synchronously so Angular renders the correct layout
     // immediately on focus, before the async isMaximized() resolves.
     // This eliminates the ~15px downward shift visible on window restore.
-    this.isStickyMonitor = window.innerWidth > 750;
+    this.isStickyMonitor = window.innerHeight >= 500 || window.innerWidth > 720;
     this.updateStickyBehavior();
     this.isRefreshingTelemetry = true;
     this.pollCpuStatus().finally(() => {
@@ -805,9 +853,9 @@ export class AppComponent implements OnInit, OnDestroy {
       const win = getCurrentWebviewWindow();
       const maximized = await win.isMaximized();
       const fullscreen = await win.isFullscreen();
-      this.isStickyMonitor = maximized || fullscreen;
+      this.isStickyMonitor = maximized || fullscreen || window.innerHeight >= 500;
     } catch (e) {
-      this.isStickyMonitor = window.innerWidth > 750;
+      this.isStickyMonitor = window.innerWidth > 720;
     }
   }
 
@@ -1183,10 +1231,55 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
+  openConfirmDialog(opts: {
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    danger?: boolean;
+    action: () => Promise<void> | void;
+  }) {
+    this.confirmDialog = {
+      isOpen: true,
+      title: opts.title,
+      message: opts.message,
+      confirmText: opts.confirmText ?? 'Confirm',
+      cancelText: opts.cancelText ?? 'Cancel',
+      danger: opts.danger ?? false,
+      action: opts.action
+    };
+  }
+
+  async onConfirmDialogConfirmed() {
+    const action = this.confirmDialog.action;
+    this.confirmDialog.isOpen = false;
+    this.confirmDialog.action = null;
+    if (action) {
+      await action();
+    }
+  }
+
+  onConfirmDialogCancelled() {
+    this.confirmDialog.isOpen = false;
+    this.confirmDialog.action = null;
+  }
+
   async saveCustomPreset(name: string) {
     if (!name) return;
     const trimmed = name.trim();
     if (!trimmed) return;
+
+    const activeMode = this.fanMode;
+    let fanModeStr = 'manual';
+    let fanLabelStr = `${this.getRpm(this.fanLevel)} RPM`;
+
+    if (activeMode === 'smart-auto') {
+      fanModeStr = 'smart';
+      fanLabelStr = 'Smart Curve';
+    } else if (activeMode === 'hp-auto') {
+      fanModeStr = 'auto';
+      fanLabelStr = 'HP Auto';
+    }
 
     const existingIndex = this.profiles.findIndex(p => p.label.toLowerCase() === trimmed.toLowerCase() && p.isCustom);
 
@@ -1194,8 +1287,9 @@ export class AppComponent implements OnInit, OnDestroy {
     if (existingIndex !== -1) {
       presetObj = this.profiles[existingIndex];
       presetObj.powerLimit = this.cpuTdp;
+      presetObj.fan = fanModeStr;
       presetObj.fanLevel = this.fanLevel;
-      presetObj.fanLabel = `${this.getRpm(this.fanLevel)} RPM`;
+      presetObj.fanLabel = fanLabelStr;
       presetObj.tempLimit = this.cpuTempLimit;
       presetObj.skinTempLimit = this.cpuSkinTempLimit;
     } else {
@@ -1203,9 +1297,9 @@ export class AppComponent implements OnInit, OnDestroy {
       presetObj = {
         name: id,
         powerLimit: this.cpuTdp,
-        fan: 'manual',
+        fan: fanModeStr,
         fanLevel: this.fanLevel,
-        fanLabel: `${this.getRpm(this.fanLevel)} RPM`,
+        fanLabel: fanLabelStr,
         label: trimmed,
         isCustom: true,
         tempLimit: this.cpuTempLimit,
@@ -1215,21 +1309,35 @@ export class AppComponent implements OnInit, OnDestroy {
     }
 
     const customOnly = this.profiles.filter(p => p.isCustom);
+    this.actionOverlay.show(`Saving preset '${trimmed}'...`);
     try {
       await this.ryzenService.saveCustomPresets(JSON.stringify(customOnly));
       this.showToast(`Preset '${trimmed}' saved successfully!`, 'success');
       this.profileName = presetObj.name;
     } catch (err) {
       this.showToast(`Failed to save preset: ${err}`, 'error');
+    } finally {
+      await this.actionOverlay.hide(250);
     }
   }
 
-  async deleteCustomPreset(name: string) {
+  deleteCustomPreset(name: string) {
     const p = this.profiles.find(item => item.name === name);
     if (!p) return;
-    const confirmDelete = confirm(`Are you sure you want to delete the custom preset '${p.label}'?`);
-    if (!confirmDelete) return;
 
+    this.openConfirmDialog({
+      title: 'Delete Custom Preset',
+      message: `Are you sure you want to delete '${p.label}'? Any AC/Battery auto-switch rules using this preset will be reset.`,
+      confirmText: 'Delete Preset',
+      danger: true,
+      action: async () => {
+        await this.performDeleteCustomPreset(name, p.label);
+      }
+    });
+  }
+
+  async performDeleteCustomPreset(name: string, label: string) {
+    this.actionOverlay.show(`Deleting '${label}'...`);
     this.profiles = this.profiles.filter(item => item.name !== name);
     if (this.profileName === name) {
       this.profileName = '';
@@ -1239,7 +1347,37 @@ export class AppComponent implements OnInit, OnDestroy {
     const customOnly = this.profiles.filter(p => p.isCustom);
     try {
       await this.ryzenService.saveCustomPresets(JSON.stringify(customOnly));
-      this.showToast(`Preset '${p.label}' deleted successfully!`, 'info');
+
+      // Clean up config if this preset was assigned to AC/DC or active or fan bindings
+      try {
+        const config = await invoke<any>('get_app_config');
+        if (config) {
+          let dirty = false;
+          if (config.acProfileName === name) {
+            config.acProfileName = 'table';
+            dirty = true;
+          }
+          if (config.batteryProfileName === name) {
+            config.batteryProfileName = 'battery';
+            dirty = true;
+          }
+          if (config.activeProfileName === name) {
+            config.activeProfileName = 'table';
+            dirty = true;
+          }
+          if (config.profileFanBindings && config.profileFanBindings[name]) {
+            delete config.profileFanBindings[name];
+            dirty = true;
+          }
+          if (dirty) {
+            await invoke('save_app_config', { config });
+          }
+        }
+      } catch (cfgErr) {
+        console.error('Failed to clean up app config on preset deletion:', cfgErr);
+      }
+
+      this.showToast(`Preset '${label}' deleted successfully!`, 'info');
       try {
         const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
         const widgetWin = await WebviewWindow.getByLabel('widget');
@@ -1251,6 +1389,8 @@ export class AppComponent implements OnInit, OnDestroy {
       }
     } catch (err) {
       this.showToast(`Failed to delete preset: ${err}`, 'error');
+    } finally {
+      await this.actionOverlay.hide(250);
     }
   }
 
@@ -1302,6 +1442,9 @@ export class AppComponent implements OnInit, OnDestroy {
     this.cpuSkinTempLimit = applied.skinTempLimit ?? this.cpuSkinTempLimit;
     this.fanLevel = applied.fanLevel ?? this.fanLevel;
     this.fanEnabled = applied.fanEnabled ?? this.fanEnabled;
+    if (this.cpuLimits) {
+      this.cpuLimits.smart_fan_enabled = !!applied.smartFanEnabled;
+    }
     const p = this.profiles.find(item => item.name === applied.name);
     this.cpuMode = (p?.isCustom ? 'custom' : (p?.name || 'custom')) as any;
     this.fanCurveService.loadFromStorage();
@@ -1313,6 +1456,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   async onSelectProfile(profileName: string) {
     this.isProfilesBusy = true;
+    const p = this.profiles.find(item => item.name === profileName);
+    this.actionOverlay.show(`Applying profile '${p?.label || profileName}'...`);
     try {
       if (profileName === 'custom') {
         this.profileName = 'custom';
@@ -1322,7 +1467,6 @@ export class AppComponent implements OnInit, OnDestroy {
         return;
       }
 
-      const p = this.profiles.find(item => item.name === profileName);
       if (p) {
         try {
           const applied = await invoke<any>('apply_named_profile', {
@@ -1341,6 +1485,7 @@ export class AppComponent implements OnInit, OnDestroy {
       }
     } finally {
       this.isProfilesBusy = false;
+      await this.actionOverlay.hide(250);
     }
   }
 

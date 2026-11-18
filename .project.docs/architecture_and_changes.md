@@ -553,3 +553,79 @@ Do **not** let the three loops fight: watt→fan only raises fan floor; temp→w
 
 Suggested extra features after that: per-app profiles, adapter-watt lockout of Extreme, session thermal graph.
 
+---
+
+## 22. 3-Column Command Center & Integrated Rotary Cockpit (v4.3.6-beta)
+
+### 22.1 Elimination of Viewport Vertical Scrolling & Width Rebalancing
+- **Side-by-Side 3-Column Architecture:** The Quick Control page displays all three core subsystems simultaneously side-by-side (`[ Fan Control ] [ CPU Power ] [ GPU Clamp ]`), completely eliminating vertical stacking and tab switching.
+- **Generous Fan Card Width Share:** Fan card width expanded (`flex: 1.1; min-width: 250px; max-width: 380px`), providing ample room for a large 154px circular dial, while CPU and GPU panels remain compact and balanced (`min-width: 200px`).
+- **Compact Vertical Sizing (~205–215px):** All 3 cards are locked to ~205–215px height, fitting comfortably inside the viewport without vertical scrolling.
+- **Windowed Mode Sticky Monitor Integration:** `isStickyMonitor` remains active in windowed mode when window height >= 500px or width > 720px, keeping Monitor Strip and Profiles Drawer docked sticky at top.
+
+### 22.2 Integrated "Inside-the-Dial" Fan Cockpit (`app-fan-control`)
+- Rather than consuming separate vertical lines outside the dial for mode switchers, apply buttons, and safety checkboxes, all controls were moved directly inside the enlarged 154px circular dial:
+  - **Upper Hub:** Compact 3-segment mode pills (`Auto`, `Smart`, `Manual`).
+  - **Center Hub:** Proportional spinning fan animation + large bold RPM readout (`4200 RPM` / `Auto Thermal`).
+  - **Lower Hub:** Embedded capsule action button (`APPLY` in manual mode) or active status pill (`● SMART ACTIVE` / `● HP MANAGED`).
+  - **Arc Notch Cutout:** The 90° opening at the bottom of the 270° dial nests the `0 RPM Mode` safety toggle, and the arc terminal endpoints house the `−` and `+` step nudge buttons.
+  - **Interaction:** Pointer drag, mouse wheel rotation (`onDialWheel`), and discrete step buttons with zero interference with inner button clicks via stopPropagation.
+
+---
+
+## 23. Dual-Zone Fan Cockpit, Ryzen Palette, Unified Buttons & GPU Graphs (v4.3.7-beta)
+
+### 23.1 Fan Control Card: Pure Dial Cockpit with Vertical Tabs & Edge Steppers
+- **Unified Card Header:** Title on left (`FAN CONTROL`) and standardized 24px frosted glass `[ Apply ]` button on right, matching header symmetry with CPU & GPU panels.
+- **Pure Circular Dial (Left Zone, 130px):** Clean, high-precision circular instrument with 270° gradient progress arc (`#3b82f6` → `#06b6d4` → `#10b981`), glowing thumb indicator, animated spinning turbine blade icon, bold live RPM readout (`4200 RPM` / `Auto`), and active mode status tag. All redundant linear sliders removed.
+- **Edge Nudge Buttons:** Stepper buttons `[ − ]` and `[ + ]` positioned directly on the left and right outer perimeter edge of the circular dial for immediate discrete fine-tuning.
+- **Vertical Mode Tabs Stack (Right Zone):**
+  - Vertically stacked frosted mode tabs with active color-coded status dots: `HP Auto` (amber), `Smart Curve` (emerald), and `Manual Tuning` (cyan).
+  - Inline gear icon button `[⚙]` directly next to the `Smart Curve` tab for 1-click access to the Smart Curve configuration drawer.
+  - Symmetrical `0 RPM Mode (Safety)` toggle switch at the bottom of the column.
+
+### 23.2 CPU Power Card: Authentic Ryzen / AMD Palette
+- **Brand Colors:** Replaced generic blue (`#3b82f6`) with AMD Ryzen warm orange and crimson gradient (`#f97316` → `#ef4444`) on TDP slider fill, slider thumb, active profile badges, and glow effects.
+- **Thermal Sliders:** Enhanced thermal target slider with amber-crimson gradient (`#f59e0b` → `#ef4444`) and skin temp slider with cyan-emerald gradient (`#06b6d4` → `#10b981`).
+- **Unified Apply Button:** Standardized height (24px), font styling (10.5px bold uppercase), and frosted glass aesthetic matching the GPU card.
+
+### 23.3 GPU Power Card: Evident Frequency Clamp, Subtitle Preservation & Redundancy Removal
+- **Evident Freq Clamp Toggle:** Replaced native 12px checkbox with a prominent glowing custom toggle switch (`#76b900` when enabled) with animated sliding knob and highlighted badge.
+- **Redundancy Removal:** Removed redundant telemetry boxes (`TEMP`, `POWER`, `CLOCK`) from the GPU control card; real-time telemetry and dual-line plotting are now cleanly consolidated inside the dedicated NVIDIA GPU graph in the Monitor Strip.
+- **Strict Subtitle Preservation:** Preserved and enhanced the GPU hardware model subtitle (`.gpu-name`, e.g. "NVIDIA GeForce RTX 3050 Laptop GPU") in the card header with `#76b900` green styling, flex expansion, ellipsis truncation, and tooltip hover.
+- **Unified Apply Button:** Exact matching dimensions and glass styling as CPU, with NVIDIA green glowing hover state.
+
+### 23.4 Monitor Strip: 3-Column Bottom Row with Dedicated NVIDIA GPU Graph
+- **Restructured Bottom Row Order:** `[ 1. Thermals (CPU) ]` `[ 2. Active Fan Speed ]` `[ 3. NVIDIA GPU ]`
+- **Thermals Card (`flex: 1.1`):** Removed unnecessary `PWR: AC/DC 100%` item and decoupled GPU telemetry to focus strictly on CPU Core, APU Skin, and dGPU Skin sensors.
+- **Fan Speed Card (`flex: 0.8`):** Shrunken horizontally to release space for the GPU graph while maintaining full RPM resolution.
+- **Dedicated NVIDIA GPU Card (`flex: 1.1`):** Created full-fidelity 3rd graph segment matching the Thermals and Fan cards:
+  - Header with `GEFORCE` badging and `60s` / `2min` / custom time-window controls.
+  - Live telemetry: `GPU` (temp with green toggle dot), `PWR` (watts with cyan toggle dot), `CLK` (core clock in MHz).
+  - Real-time SVG graph with gradient fill (`#76b900`), dual-line plotting for temp and power, Y-axis ticks, and rolling average readout (`gpuMidLabel`).
+  - Added support to Compact Mode as well.
+
+---
+
+## 24. Profile Management, Thermal Curve Resolution & Async UI Polish
+
+### 24.1 AppData Identifier Synchronization (`com.dhrdev.niyantrak`)
+- **Root Cause Fixed:** The app bundle identifier in `tauri.conf.json` is `com.dhrdev.niyantrak`. However, `profile_apply::app_data_dir()` and `lib::get_standalone_config_path()` hardcoded the legacy path `com.dhruvil.niyantrak`. When the legacy folder was present on the user's computer, Rust read outdated custom presets and boot configs, failing to resolve new custom profiles during AC/DC auto-switch (`Unknown profile 'custom_...'`).
+- **Fix Applied:** Both Rust path resolvers now prioritize `com.dhrdev.niyantrak` before checking legacy fallbacks.
+
+### 24.2 Custom Preset Fan Mode Preservation & Smart Fan Curve Activation
+- **Preset Fan Mode Saving:** `saveCustomPreset()` now captures the user's active `fanMode` (`smart-auto` -> `smart`, `hp-auto` -> `auto`, `manual` -> `manual`) and descriptive `fanLabel` on both new and re-saved presets instead of hardcoding `fan: 'manual'`.
+- **Backend Smart Mode Support:** In `profile_apply::apply_resolved()`, profiles with `fan_mode == "smart"` or `"smart-auto"` maintain `smart_fan.enabled = true` even without external curve slot bindings, keeping adaptive fan curves running smoothly.
+
+### 24.3 Config Cleanup on Preset & Curve Deletion
+- **Dangling Reference Purge:** Deleting a preset in `deleteCustomPreset()` now checks and resets `acProfileName` (to `'table'`), `batteryProfileName` (to `'battery'`), `activeProfileName`, and purges any bindings in `profileFanBindings` before saving to backend.
+- **Curve Slot Deletion Cleanup:** Deleting a curve slot in `FanCurvePanelComponent` unbinds it from `profileFanBindings` to prevent missing slot warnings.
+
+### 24.4 UI Process Feedback & Custom Themed Dropdowns
+- **`ActionOverlayService` & `ActionOverlayComponent`:** Provides visual feedback with a frosted HUD card and dual orbital rings during async hardware operations (profile applying, auto-switch toggle, battery health updates) to prevent unresponsiveness and double-clicks.
+- **`ConfirmDialogComponent`:** Replaced native browser `confirm()` with a custom glassmorphic modal matching the app's aesthetic.
+- **Themed Curve Selection:** Replaced raw HTML `<select>` elements in the Fan Curve Panel with custom glassmorphic dropdowns (`custom-select-container`) matching the Settings panel.
+
+### 24.5 Version Bump (v4.3.6-beta / 4.3.6)
+- Bumped patch version across `package.json` (`4.3.6-beta`), `src-tauri/Cargo.toml` (`4.3.6`), `src-tauri/Cargo.lock` (`4.3.6`), and `src-tauri/tauri.conf.json` (`4.3.6`).
+
