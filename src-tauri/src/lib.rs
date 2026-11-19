@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::os::windows::process::CommandExt;
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 
 #[derive(Default)]
@@ -697,11 +697,6 @@ fn export_debug_logs(app: tauri::AppHandle, is_scheduled: bool, timestamp: Strin
 
 #[tauri::command]
 async fn set_autostart(enabled: bool) -> Result<(), String> {
-    let exe_path = std::env::current_exe()
-        .map_err(|e| format!("Failed to get current executable path: {}", e))?;
-    let exe_str = exe_path.to_str()
-        .ok_or_else(|| "Invalid path encoding".to_string())?;
-
     // Clean up legacy registry key that might still show in Task Manager
     let mut reg_cmd = std::process::Command::new("reg");
     reg_cmd.args(&["delete", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "NiyanTraK", "/f"]);
@@ -710,53 +705,25 @@ async fn set_autostart(enabled: bool) -> Result<(), String> {
     let _ = reg_cmd.status();
 
     if enabled {
-        let mut cmd = std::process::Command::new("schtasks");
-        cmd.args(&[
-            "/create",
-            "/tn", "NiyanTraK_Autostart",
-            "/tr", &format!("\"{}\" --autostart --fast-init", exe_str),
-            "/sc", "onlogon",
-            "/rl", "highest",
-            "/f"
-        ]);
-        #[cfg(windows)]
-        cmd.creation_flags(0x08000000);
-
-        let status = cmd.status()
-            .map_err(|e| format!("Failed to execute schtasks command: {}", e))?;
-
-        if !status.success() {
-            return Err("schtasks command exited with error status".to_string());
-        }
+        core::autostart::enable()?;
     } else {
-        let mut cmd = std::process::Command::new("schtasks");
-        cmd.args(&[
-            "/delete",
-            "/tn", "NiyanTraK_Autostart",
-            "/f"
-        ]);
-        #[cfg(windows)]
-        cmd.creation_flags(0x08000000);
-
-        let _ = cmd.status();
+        core::autostart::disable();
     }
     Ok(())
 }
 
 #[tauri::command]
 async fn get_autostart() -> Result<bool, String> {
-    let mut cmd = std::process::Command::new("schtasks");
-    cmd.args(&[
-        "/query",
-        "/tn", "NiyanTraK_Autostart"
-    ]);
-    #[cfg(windows)]
-    cmd.creation_flags(0x08000000);
+    Ok(core::autostart::is_registered())
+}
 
-    let output = cmd.output()
-        .map_err(|e| format!("Failed to execute schtasks query: {}", e))?;
-
-    Ok(output.status.success())
+/// Bring the main window to the front (restoring it from the tray or a minimize).
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
 }
 
 
@@ -773,9 +740,13 @@ pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     let is_fast_init = args.contains(&"--fast-init".to_string()) || args.contains(&"--autostart".to_string());
     
-    // FAST-INIT: Immediately enforce hardware safety limits in < 50ms before building Tauri / Webview2
-    let mut boot_config = load_standalone_config();
-    apply_boot_hardware_limits(&mut boot_config);
+    // FAST-INIT (sign-in task only): enforce hardware safety limits in < 50ms, before
+    // Tauri / WebView2 start. Manual launches apply them in setup(), after the
+    // single-instance check, so opening the app again can't override the running copy.
+    if is_fast_init {
+        let mut boot_config = load_standalone_config();
+        apply_boot_hardware_limits(&mut boot_config);
+    }
 
     if is_fast_init && args.contains(&"--exit-after-init".to_string()) {
         println!("[Fast-Init] Hardware limits applied successfully. Exiting.");
@@ -783,6 +754,11 @@ pub fn run() {
     }
 
     match tauri::Builder::default()
+        // Must be registered first: a second launch (Start menu, desktop icon, sign-in task
+        // while already running) hands over to the running copy and exits immediately.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
@@ -830,13 +806,15 @@ pub fn run() {
                 smart_fan.config = config.smart_fan_config.clone();
             }
 
-            // Self-heal / verify Windows Scheduled Task for Autostart
+            // Self-heal the sign-in task: re-register it when missing, when it still has the
+            // old Task Scheduler defaults (no start on battery, killed on unplug / after 72 h),
+            // or when the app was reinstalled to a different path.
             if config.start_on_startup {
-                tauri::async_runtime::spawn(async move {
-                    if let Ok(is_registered) = get_autostart().await {
-                        if !is_registered {
-                            println!("[Autostart Sync] Re-registering missing Task Scheduler autostart entry...");
-                            let _ = set_autostart(true).await;
+                std::thread::spawn(|| {
+                    if !core::autostart::is_current() {
+                        match core::autostart::enable() {
+                            Ok(()) => core::logger::add_log("Autostart task re-registered with current settings"),
+                            Err(e) => core::logger::add_log(&format!("Autostart task repair failed: {}", e)),
                         }
                     }
                 });
@@ -907,15 +885,12 @@ pub fn run() {
             // Build Tray Icon
             let _tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("NiyanTraK")
                 .menu(&tray_menu)
+                // Left click opens the app; the menu stays on right click.
+                .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show_app" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                        }
-                    }
+                    "show_app" => show_main_window(app),
                     "toggle_widget" => {
                         if let Some(widget) = app.get_webview_window("widget") {
                             let _ = widget.close();
@@ -941,17 +916,17 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { .. } = event {
-                        let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            if window.is_visible().unwrap_or(false) {
-                                let _ = window.hide();
-                            } else {
-                                let _ = window.show();
-                                  let _ = window.unminimize();
-                                let _ = window.set_focus();
-                            }
-                        }
+                    // Tauri reports a press and a release for every click (and a separate
+                    // DoubleClick). Acting on all of them toggled the window open and shut
+                    // within one click. Only the left-button release opens the window; it
+                    // never hides it, so single and double clicks both end with it shown.
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main_window(tray.app_handle());
                     }
                 })
                 .build(app)?;
