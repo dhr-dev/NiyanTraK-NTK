@@ -629,3 +629,27 @@ Suggested extra features after that: per-app profiles, adapter-watt lockout of E
 ### 24.5 Version Bump (v4.3.6-beta / 4.3.6)
 - Bumped patch version across `package.json` (`4.3.6-beta`), `src-tauri/Cargo.toml` (`4.3.6`), `src-tauri/Cargo.lock` (`4.3.6`), and `src-tauri/tauri.conf.json` (`4.3.6`).
 
+---
+
+## 25. GPU Power Efficiency & Integrated Adapter Enforcement (v4.3.7-beta / 4.3.7)
+
+### 25.1 Discrete GPU (RTX 3050) Wake-Lock & Power Drain Resolution
+- **Issue:** On hybrid-graphics laptops (AMD Ryzen iGPU + NVIDIA dGPU), Windows and the NVIDIA display driver were defaulting the WebView2 DirectX adapter to the high-performance dedicated NVIDIA RTX 3050. The dGPU was pinned at ~10-12% utilization continuously even when idling or minimized, preventing it from entering deep sleep (`D3Cold` / 0W) and draining battery.
+- **Optimus Driver Opt-Out Export:** In `src-tauri/src/main.rs`, exported the native driver-level symbols:
+  ```rust
+  #[no_mangle]
+  pub static NvOptimusEnablement: u32 = 0x00000000;
+  #[no_mangle]
+  pub static AmdPowerXpressRequestHighPerformance: i32 = 0;
+  ```
+  This instructs the NVIDIA display driver to route NiyanTraK to the power-saving integrated GPU (AMD Radeon) instead of the dGPU.
+- **WebView2 Browser Arguments:** Configured `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` prior to Tauri runtime initialization with `--gpu-preference=low-power` (forces DXGI to select the minimum-power integrated GPU) and `--enable-features=CalculateNativeWinOcclusion` (suspends rendering when the window is occluded or minimized).
+
+### 25.2 UI Compositor De-escalation (Fan Icon Infinite Spin & Filter Removal)
+- **Root Cause:** In `fan-control.component.ts`, `.fan-icon-spin` had an infinite continuous CSS animation (`animation: spin-fan 1.5s linear infinite`) combined with `filter: drop-shadow(...)` inside a card containing `backdrop-filter: blur(28px)`. This forced Chromium's Skia/D3D11 compositor to re-rasterize the SVG drop shadow and re-execute a 28px Gaussian blur shader across the card layer every single frame at 144 FPS.
+- **Fix:** Commented out the continuous `spin-fan` keyframe rotation and dynamic SVG drop-shadow filter, turning the fan glyph into a crisp, static indicator with opacity transitions for stopped vs active states. This eliminates 100% of continuous GPU paint and compositor invalidations on the primary dashboard.
+
+### 25.3 Version Bump (v4.3.7-beta / 4.3.7)
+- Bumped patch version across `package.json` (`4.3.7-beta`), `src-tauri/Cargo.toml` (`4.3.7`), and `src-tauri/tauri.conf.json` (`4.3.7`).
+
+

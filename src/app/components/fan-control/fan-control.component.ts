@@ -334,21 +334,24 @@ import { FanCurveService } from '../../fan-curve.service';
       text-align: center;
       gap: 1px;
     }
-    @keyframes spin-fan {
+    /* Continuous spin and dynamic drop-shadow removed to avoid continuous GPU compositor repaints & wake-locks */
+    /* @keyframes spin-fan {
       from { transform: rotate(0deg); }
       to { transform: rotate(360deg); }
-    }
+    } */
     .fan-icon-spin {
       width: 16px;
       height: 16px;
       color: #38bdf8;
-      animation: spin-fan 1.5s linear infinite;
-      filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.5));
+      /* animation: spin-fan 1.5s linear infinite; */
+      /* filter: drop-shadow(0 0 5px rgba(56, 189, 248, 0.5)); */
+      opacity: 0.95;
     }
     .fan-icon-spin.fan-stopped {
       animation: none !important;
       color: #64748b !important;
       filter: none !important;
+      opacity: 0.45;
     }
     .center-rpm-stack {
       display: flex;

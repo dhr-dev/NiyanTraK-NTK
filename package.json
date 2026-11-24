@@ -1,6 +1,6 @@
 {
   "name": "niyantrak",
-  "version": "4.3.6-beta",
+  "version": "4.3.7-beta",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
