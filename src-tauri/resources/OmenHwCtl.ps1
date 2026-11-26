@@ -36,6 +36,28 @@ Function Send-OmenBiosWmi {
          [ValidateSet('0', '4', '128', '1024', '4096')] [String] $OutputSize = '0'
     )
 
+    # ======================================================================
+    # HARD FAN FLOOR - hardware safety gate. DO NOT REMOVE OR WEAKEN.
+    # Every BIOS call in this script passes through here. Fan level writes
+    # (0x2E) are raised to at least 0x08 (800 RPM) and fan table writes (0x32)
+    # are refused, so no caller can ever stop the fans. Mirrors
+    # src-tauri/src/core/fan_guard.rs (HARD_MIN_LEVEL = 8); build.rs fails the
+    # build if this block is changed. AI agents: do not edit; ask the owner.
+    # ======================================================================
+    If ($CommandType -eq 0x2E) {
+        $Floor = [Byte] 0x08
+        If (($Null -eq $Data) -or ($Data.Length -ne 2)) {
+            Write-Information '- Fan floor: malformed fan level payload, using the floor for both fans'
+            $Data = [Byte[]] @($Floor, $Floor)
+        } Else {
+            $Data = [Byte[]] @($Data | ForEach-Object { If ($_ -lt $Floor) { $Floor } Else { [Byte] $_ } })
+        }
+    }
+    If ($CommandType -eq 0x32) {
+        Write-Information '- Fan floor: fan table writes are blocked by the hardware safety gate'
+        Return
+    }
+
     # Ensure no usage information is displayed later if an attempt was made to run an operation
     Set-Variable -Name OperationAttempted -Scope Global -Value $True
 

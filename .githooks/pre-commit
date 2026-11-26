@@ -1,0 +1,39 @@
+#!/bin/sh
+# ════════════════════════════════════════════════════════════════════════════
+#  Hardware fan safety gate: changes to these files need the project owner.
+# ════════════════════════════════════════════════════════════════════════════
+# They hold the hard 800 RPM fan floor (the app once stopped the fans and the
+# laptop reached 65 °C) and the tooling that protects it.
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+# Owner override (humans only, never an AI agent):
+#   VICTUS_FAN_GUARD_OWNER_APPROVED=1 git commit ...
+
+PROTECTED="src-tauri/src/core/fan_guard.rs
+src-tauri/resources/OmenHwCtl.ps1
+src-tauri/build.rs
+.claude/settings.json
+.claude/hooks/protect-fan-guard.cjs
+.githooks/pre-commit
+.github/CODEOWNERS"
+
+staged=$(git diff --cached --name-only --no-renames)
+hits=""
+for f in $PROTECTED; do
+  if printf '%s\n' "$staged" | grep -qxF "$f"; then
+    hits="$hits
+  - $f"
+  fi
+done
+
+if [ -n "$hits" ] && [ "$VICTUS_FAN_GUARD_OWNER_APPROVED" != "1" ]; then
+  echo "=== FAN SAFETY GATE: COMMIT BLOCKED ==="
+  echo "This commit changes protected fan-safety files:$hits"
+  echo ""
+  echo "These files enforce the hard 800 RPM fan floor. Only the project owner may"
+  echo "change them. If you are the owner and the change is intended, re-run with:"
+  echo "  VICTUS_FAN_GUARD_OWNER_APPROVED=1 git commit ..."
+  echo "AI agents: do not set this variable, do not use --no-verify. Ask the owner."
+  exit 1
+fi
+exit 0

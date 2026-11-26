@@ -22,12 +22,6 @@ import { ActionOverlayService } from '../../action-overlay.service';
           <span class="source-or-badge gpu-badge" *ngIf="config.use_gpu_temp">GPU COUPLED</span>
         </div>
         <div class="header-actions">
-          <!-- Advanced Checkbox with Danger Sign -->
-          <label class="source-label source-label--danger" [class.source-label--active]="config.advanced">
-            <input type="checkbox" [(ngModel)]="config.advanced" (change)="onAdvancedChange()" class="native-checkbox" />
-            <span class="source-text adv-text--danger">Disable Safety Limits</span>
-            <span *ngIf="config.advanced" class="danger-icon" [class.blink-danger]="shouldBlinkDanger">⚠️</span>
-          </label>
           <button class="reset-btn" (click)="resetToDefault()">Reset Defaults</button>
           <button class="pill-toggle" [class.pill-toggle--on]="config.enabled"
             (click)="toggleSmartAuto()" role="switch" [attr.aria-checked]="config.enabled">
@@ -607,7 +601,7 @@ import { ActionOverlayService } from '../../action-overlay.service';
                   <span class="unit">°C</span>
                 </div>
                 <div class="input-group">
-                  <input type="number" [min]="config.advanced ? 0 : 8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('core', pt)" class="point-input" />
+                  <input type="number" [min]="8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('core', pt)" class="point-input" />
                   <span class="unit">Lvl</span>
                 </div>
                 <span class="rpm-label">{{ getRpm(pt.level) }} RPM</span>
@@ -631,7 +625,7 @@ import { ActionOverlayService } from '../../action-overlay.service';
                   <span class="unit">°C</span>
                 </div>
                 <div class="input-group">
-                  <input type="number" [min]="config.advanced ? 0 : 8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('skin', pt)" class="point-input" />
+                  <input type="number" [min]="8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('skin', pt)" class="point-input" />
                   <span class="unit">Lvl</span>
                 </div>
                 <span class="rpm-label skin-rpm">{{ getRpm(pt.level) }} RPM</span>
@@ -655,7 +649,7 @@ import { ActionOverlayService } from '../../action-overlay.service';
                   <span class="unit">W</span>
                 </div>
                 <div class="input-group">
-                  <input type="number" [min]="config.advanced ? 0 : 8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('power', pt)" class="point-input" />
+                  <input type="number" [min]="8" max="39" [(ngModel)]="pt.level" (focus)="rememberPoint(pt)" (change)="commitPointEdit('power', pt)" class="point-input" />
                   <span class="unit">Lvl</span>
                 </div>
                 <span class="rpm-label power-rpm">{{ getRpm(pt.level) }} RPM</span>
@@ -752,20 +746,6 @@ import { ActionOverlayService } from '../../action-overlay.service';
       </div>
     </div>
 
-    <!-- Fullscreen Warning Overlay -->
-    <div class="warning-overlay" *ngIf="showAdvancedWarning" (click)="cancelAdvanced()">
-      <div class="warning-modal" (click)="$event.stopPropagation()">
-        <span class="warning-icon-large">⚠️</span>
-        <h3 class="warning-modal-title">WARNING</h3>
-        <p class="warning-modal-text">Fan turn-off at 0 RPM unlocked. Proceed with caution.</p>
-        <div style="display: flex; gap: 12px; justify-content: center; width: 100%;">
-          <button class="warning-modal-btn" style="background: transparent; border: 1px solid rgba(255, 255, 255, 0.15); color: #cbd5e1;" (click)="cancelAdvanced()">Cancel</button>
-          <button class="warning-modal-btn" [disabled]="countdown > 0" (click)="acceptAdvanced()">
-            {{ countdown > 0 ? 'I Understand (' + countdown + 's)' : 'I Understand' }}
-          </button>
-        </div>
-      </div>
-    </div>
   `,
   styles: [`
     .fancurve-card {
@@ -1939,7 +1919,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   getSvgYFromRpm(rpm: number): number {
-    const minRpm = this.config.advanced ? 0 : 800;
+    const minRpm = 800;
     const maxRpm = 5700;
     const pct = (rpm - minRpm) / (maxRpm - minRpm);
     return 200 - pct * 185;
@@ -1965,7 +1945,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   // ── Shared Level/RPM Converters ──
 
   getLevelFromRpm(rpm: number): number {
-    const startLvl = this.config.advanced ? 0 : 8;
+    const startLvl = 8;
     let closest = startLvl;
     let minDiff = Infinity;
     for (let l = startLvl; l <= 39; l++) {
@@ -1977,7 +1957,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   getLevelFromY(y: number): number {
-    const minRpm = this.config.advanced ? 0 : 800;
+    const minRpm = 800;
     const maxRpm = 5700;
     const pct = 1 - (y - 15) / 185;
     return this.getLevelFromRpm(minRpm + pct * (maxRpm - minRpm));
@@ -2155,7 +2135,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     const sorted = points
       .filter(p => toFiniteNumber(p?.temp) !== null && toFiniteNumber(p?.level) !== null)
       .sort((a, b) => a.temp - b.temp);
-    if (sorted.length === 0) return this.config.advanced ? 0 : 8;
+    if (sorted.length === 0) return 8;
     let lvl = sorted[0].level;
     for (const pt of sorted) { if (value >= pt.temp) lvl = pt.level; else break; }
     return lvl;
@@ -2249,6 +2229,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
   // ── Advanced Mode ──
 
   onAdvancedChange() {
+    this.config.advanced = false; // 0 RPM / disabled safety limits no longer exist (core::fan_guard)
     if (this.config.advanced) {
       this.showAdvancedWarning = true;
       this.shouldBlinkDanger = true;
@@ -2293,7 +2274,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     const idx = this.activeDragIndex;
     const minT = idx > 0 ? pts[idx - 1].temp + 1 : 30;
     const maxT = idx < pts.length - 1 ? pts[idx + 1].temp - 1 : 100;
-    const minLvl = this.config.advanced ? 0 : 8;
+    const minLvl = 8;
     pts[idx].temp = Math.max(minT, Math.min(maxT, newTemp));
     pts[idx].level = Math.max(minLvl, Math.min(39, newLevel));
   }
@@ -2346,7 +2327,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     const idx = this.activeDragIndex;
     const minT = idx > 0 ? pts[idx - 1].temp + 1 : 35;
     const maxT = idx < pts.length - 1 ? pts[idx + 1].temp - 1 : 65;
-    const minLvl = this.config.advanced ? 0 : 8;
+    const minLvl = 8;
     pts[idx].temp = Math.max(minT, Math.min(maxT, newTemp));
     pts[idx].level = Math.max(minLvl, Math.min(39, newLevel));
   }
@@ -2434,7 +2415,7 @@ export class FanCurvePanelComponent implements OnInit, OnDestroy, DoCheck {
     const { min, max } = CURVE_LIMITS.power;
     const minW = idx > 0 ? pts[idx - 1].temp + 1 : min;
     const maxW = idx < pts.length - 1 ? pts[idx + 1].temp - 1 : max;
-    const minLvl = this.config.advanced ? 0 : 8;
+    const minLvl = 8;
     pts[idx].temp = Math.max(minW, Math.min(maxW, this.getWattsFromX(svgX)));
     pts[idx].level = Math.max(minLvl, Math.min(39, this.getLevelFromY(svgY)));
   }

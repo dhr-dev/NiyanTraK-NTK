@@ -108,7 +108,7 @@ export class FanCurveService {
           instant_spool_temp: parsed.instant_spool_temp ?? 85,
           average_poll_size: parsed.average_poll_size ?? 3,
           cooldown_secs: parsed.cooldown_secs ?? 10,
-          advanced: parsed.advanced ?? false,
+          advanced: false,
           use_power_curve: parsed.use_power_curve ?? DEFAULT_PARAMS.use_power_curve,
           // A stored curve with more points than allowed predates the 6-point limit: start fresh.
           power_points: parsed.power_points?.length && parsed.power_points.length <= CURVE_LIMITS.power.maxPoints
@@ -169,7 +169,8 @@ export class FanCurveService {
 
   /** Clamp every setting to its valid range. `changed` is true when anything had to be fixed. */
   sanitizeConfig(config: SmartFanConfig): { config: SmartFanConfig; changed: boolean } {
-    const advanced = !!config.advanced;
+    // The 0 RPM / "disable safety limits" mode was removed: the backend floor is level 8.
+    const advanced = false;
     const param = (key: ParamKey): number => {
       const lim = PARAM_LIMITS[key];
       const n = toFiniteNumber((config as any)[key]);

@@ -39,3 +39,10 @@ src-tauri/icons/
 
 # Git internals
 .git/
+
+# Hardware fan safety gate: AI must not edit these (see AGENTS.md)
+src-tauri/src/core/fan_guard.rs
+src-tauri/resources/OmenHwCtl.ps1
+src-tauri/build.rs
+.githooks/
+.claude/hooks/

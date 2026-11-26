@@ -620,7 +620,8 @@ export class WidgetComponent implements OnInit, OnDestroy {
   // Fan Radio Changer
   async setFanPoint(id: string) {
     this.activeFanPoint = id;
-    let level = '0:0';
+    // 'auto' = Smart Auto in the backend (never a raw level 0, see core::fan_guard)
+    let level = 'auto';
     this.fanRpm = 0;
     
     if (id === 'quiet') {

@@ -74,7 +74,30 @@ fn get_session() -> &'static Mutex<Option<PsSession>> {
     SESSION.get_or_init(|| Mutex::new(None))
 }
 
+/// Run a command in the shared PowerShell session.
+///
+/// Raw fan / BIOS-WMI commands are refused here: fan speed may only be set through
+/// `core::fan_guard::apply`, which enforces the hard minimum fan level.
 pub fn run_command(cmd: &str) -> std::io::Result<String> {
+    if crate::core::fan_guard::is_raw_fan_command(cmd) {
+        crate::core::logger::add_log(
+            "[FanGuard] Refused a raw fan command outside core::fan_guard (fan writes must use fan_guard::apply)",
+        );
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "raw fan commands are blocked; use core::fan_guard::apply",
+        ));
+    }
+    execute(cmd)
+}
+
+/// Fan writes only. The token can only be created inside `core::fan_guard`.
+#[cfg_attr(test, allow(dead_code))]
+pub fn run_fan_write(_token: &crate::core::fan_guard::FanWriteToken, cmd: &str) -> std::io::Result<String> {
+    execute(cmd)
+}
+
+fn execute(cmd: &str) -> std::io::Result<String> {
     let mut lock = get_session().lock().unwrap();
     if lock.is_none() {
         match PsSession::new() {

@@ -103,6 +103,10 @@ pub fn is_on_ac() -> bool {
 }
 
 fn run_hidden_powershell(script: &str) -> Result<String, String> {
+    // Fan speed may only be set through core::fan_guard::apply.
+    if crate::core::fan_guard::is_raw_fan_command(script) {
+        return Err("raw fan commands are blocked; use core::fan_guard::apply".to_string());
+    }
     let dir = std::env::temp_dir();
     let path = dir.join("ntk_battery_health.ps1");
     std::fs::write(&path, script).map_err(|e| format!("Failed to write battery probe script: {}", e))?;

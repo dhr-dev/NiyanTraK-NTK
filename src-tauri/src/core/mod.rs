@@ -1,5 +1,5 @@
 pub mod profiles;
-pub mod executor;
+pub mod fan_guard;
 pub mod fan;
 pub mod fan_loop;
 pub mod autostart;

@@ -1,6 +1,7 @@
 mod core;
 
-use crate::core::fan::{apply_fan_mode, SmartFanState, SmartFanConfig};
+use crate::core::fan::{SmartFanState, SmartFanConfig};
+use crate::core::fan_guard::{self, SafeFanLevel};
 use crate::core::fan_loop::{self, TelemetrySnapshot};
 use crate::core::gpu::{self, GpuCommandResponse, GpuTelemetry};
 use crate::core::profile_apply::{AppliedProfile, ProfileFanBinding};
@@ -199,13 +200,19 @@ pub fn apply_boot_hardware_limits(config: &mut AppConfig) {
         println!("[Fast-Init] Custom limits applied: Success = {}", res.success);
 
         if !config.smart_fan_config.enabled {
-            if config.fan_enabled {
-                let padded = format!("{:02}", config.fan_level);
-                let res_fan = apply_fan_mode(&format!("{}:{}", padded, padded));
+            if config.fan_enabled && config.fan_level > 0 {
+                let lvl = SafeFanLevel::new(config.fan_level);
+                config.fan_level = lvl.get();
+                let res_fan = fan_guard::apply(lvl);
                 println!("[Fast-Init] Manual Fan Level applied: {}", res_fan.trim());
             } else {
-                apply_fan_mode("0:0");
-                println!("[Fast-Init] Fan set to Auto/HP Control");
+                // "Auto" in this app is Smart Auto; level 0 is never sent to the BIOS.
+                config.smart_fan_config.enabled = true;
+                config.fan_enabled = true;
+                let seed = SafeFanLevel::new(core::profile_apply::seed_level(&config.smart_fan_config));
+                config.fan_level = seed.get();
+                fan_guard::apply(seed);
+                println!("[Fast-Init] Fan set to Smart Auto (seed L{})", seed.get());
             }
         }
     }
@@ -400,34 +407,73 @@ fn set_battery_health_mode(
     Ok(status)
 }
 
+/// Set the fan from a UI mode string. A named / numeric level runs as a manual level
+/// (clamped to the hard floor); "auto", "0:0" or anything unrecognised engages Smart
+/// Auto. Level 0 is never sent to the hardware (see core::fan_guard).
 #[tauri::command]
-fn set_fan_mode(state: tauri::State<'_, AppState>, mode: String) -> String {
-    let parsed_level = match mode.as_str() {
-        "silent" => 19,
-        "balanced" | "medium" => 30,
-        "high" | "turbo" => 34,
-        "max" => 39,
-        custom if custom.contains(':') => {
-            custom.split(':').next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0)
+fn set_fan_mode(app: tauri::AppHandle, state: tauri::State<'_, AppState>, mode: String) -> String {
+    let manual = core::fan::parse_manual_level(&mode).map(SafeFanLevel::new);
+    let level = match manual {
+        Some(lvl) => {
+            if let Ok(mut smart_fan) = state.smart_fan.lock() {
+                if smart_fan.config.enabled {
+                    smart_fan.config.enabled = false;
+                    smart_fan.reset_runtime();
+                }
+                smart_fan.last_applied_level = lvl.get();
+            }
+            lvl
         }
-        _ => 0,
+        None => engage_smart_auto(&state),
     };
-    if let Ok(mut smart_fan) = state.smart_fan.lock() {
-        if smart_fan.config.enabled {
-            smart_fan.config.enabled = false;
-            smart_fan.reset_runtime();
-        }
-        smart_fan.last_applied_level = parsed_level;
+
+    let mut config = load_config_internal(&app);
+    config.smart_fan_config.enabled = manual.is_none();
+    config.fan_enabled = true;
+    if manual.is_some() {
+        config.fan_level = level.get();
     }
-    apply_fan_mode(&mode)
+    let _ = save_config_internal(&app, &config);
+
+    fan_guard::apply(level)
+}
+
+/// Turn on Smart Auto and return its seed level; the fan-control loop corrects it
+/// on the next tick.
+fn engage_smart_auto(state: &AppState) -> SafeFanLevel {
+    match state.smart_fan.lock() {
+        Ok(mut sf) => {
+            sf.config.enabled = true;
+            sf.reset_runtime();
+            let seed = SafeFanLevel::new(core::profile_apply::seed_level(&sf.config));
+            sf.last_applied_level = seed.get();
+            sf.last_applied_time = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            seed
+        }
+        Err(_) => SafeFanLevel::new(core::fan::NO_TELEMETRY_LEVEL),
+    }
 }
 
 #[tauri::command]
 fn set_smart_fan_config(state: tauri::State<'_, AppState>, config: SmartFanConfig) -> Result<(), String> {
     let mut smart_fan = state.smart_fan.lock().map_err(|e| e.to_string())?;
     if !config.enabled && smart_fan.config.enabled {
-        smart_fan.last_applied_level = 0;
+        // Leaving Smart Auto: hold the current level as a manual level until the user
+        // picks one. Never drop to 0 (that used to silence the safety override).
+        let current = smart_fan.last_applied_level;
+        let hold = SafeFanLevel::new(if current > 0 {
+            current
+        } else {
+            core::profile_apply::seed_level(&smart_fan.config)
+        });
+        smart_fan.last_applied_level = hold.get();
         smart_fan.reset_runtime();
+        if current == 0 {
+            fan_guard::apply(hold);
+        }
     }
     smart_fan.config = config;
     Ok(())
@@ -825,6 +871,10 @@ pub fn run() {
             apply_boot_hardware_limits(&mut config);
             if let Ok(mut smart_fan) = state.smart_fan.lock() {
                 smart_fan.config = config.smart_fan_config.clone();
+                if !config.smart_fan_config.enabled {
+                    // Manual level: seed the loop so its safety override watches it.
+                    smart_fan.last_applied_level = SafeFanLevel::new(config.fan_level).get();
+                }
             }
             let _ = save_config_internal(app.app_handle(), &config);
 

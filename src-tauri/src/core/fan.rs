@@ -1,51 +1,36 @@
-pub fn apply_fan_mode(mode: &str) -> String {
-    // 1. Resolve relative to the current running executable (works in production installations)
-    let mut resolved_script = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|dir| dir.join("resources").join("OmenHwCtl.ps1")))
-        .filter(|p| p.exists())
-        .map(|p| p.to_string_lossy().to_string());
+use crate::core::fan_guard::{self, SafeFanLevel};
 
-    // 2. Fallback: check current working directory resources directory (standard for tauri dev and cargo runs)
-    if resolved_script.is_none() {
-        let dev_path = std::path::Path::new("resources").join("OmenHwCtl.ps1");
-        if dev_path.exists() {
-            resolved_script = Some(dev_path.to_string_lossy().to_string());
-        }
-    }
+/// Fan level used when the curve has no valid sensor data to decide with. Without
+/// readings the fan must not stay wherever it was, so it runs at a medium level.
+pub const NO_TELEMETRY_LEVEL: u32 = 30;
 
-    // 3. Fallback: default to local script name in current working directory
-    let script_path = resolved_script.unwrap_or_else(|| String::from("OmenHwCtl.ps1"));
-
-    let level = match mode {
-        "silent" => "19:19",
-        "balanced" | "bed" => "30:30",
-        "medium" => "30:30",
-        "high" => "34:34",
-        "turbo" => "34:34",
-        "max" => "39:39",
-        custom if custom.contains(':') => custom,
-        _ => "30:30",
+/// Manual fan level named by a UI / profile mode string, or `None` when the mode
+/// means Auto. In this app Auto is Smart Auto: level 0 is never a hardware command.
+pub fn parse_manual_level(mode: &str) -> Option<u32> {
+    let level = match mode.trim() {
+        "silent" => 19,
+        "balanced" | "bed" | "medium" => 30,
+        "high" | "turbo" => 34,
+        "max" => 39,
+        custom if custom.contains(':') => custom
+            .split(':')
+            .next()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .unwrap_or(0),
+        _ => 0,
     };
-
-    let full_command = format!("& '{}' -SetFanLevel {}", script_path, level);
-
-    match crate::core::ps_session::run_command(&full_command) {
-        Ok(output_str) => {
-            let log_msg = format!("Fan Mode - Applied Level [{}], Mode [{}], output: {}", level, mode, output_str.trim());
-            crate::core::logger::add_log(&log_msg);
-
-            format!(
-                "fan mode: {}\nlevel: {}\nstdout:\n{}\nstderr:\n",
-                mode, level, output_str
-            )
-        }
-        Err(e) => {
-            let log_msg = format!("Fan Mode - Applied Level [{}], Mode [{}], Error: {}", level, mode, e);
-            crate::core::logger::add_log(&log_msg);
-            format!("execution error: {}", e)
-        }
+    if level == 0 {
+        None
+    } else {
+        Some(SafeFanLevel::new(level).get())
     }
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -313,6 +298,17 @@ pub fn interpolate_fan_level(temp: f64, points: &[FanCurvePoint]) -> u32 {
     selected_level
 }
 
+/// Smart Auto has not commanded the fan yet and has no usable reading to decide
+/// with: run at `NO_TELEMETRY_LEVEL` instead of leaving the fan wherever it was.
+pub fn ensure_fan_running(state: &mut SmartFanState) {
+    if state.last_applied_level == 0 {
+        let lvl = SafeFanLevel::new(NO_TELEMETRY_LEVEL);
+        state.last_applied_level = lvl.get();
+        state.last_applied_time = now_secs();
+        fan_guard::apply(lvl);
+    }
+}
+
 pub fn process_smart_fan(temp: f64, skin_temp: f64, gpu_temp: f64, cpu_watts: f64, state: &mut SmartFanState) -> SmartFanTick {
     if !state.config.enabled {
         return SmartFanTick { source: "core", ..Default::default() };
@@ -338,6 +334,7 @@ pub fn process_smart_fan(temp: f64, skin_temp: f64, gpu_temp: f64, cpu_watts: f6
         } else {
             state.temp_history.iter().sum::<f64>() / state.temp_history.len() as f64
         };
+        ensure_fan_running(state);
         return SmartFanTick {
             level: state.last_applied_level,
             decision_temp: last_valid_decision,
@@ -348,7 +345,8 @@ pub fn process_smart_fan(temp: f64, skin_temp: f64, gpu_temp: f64, cpu_watts: f6
         };
     }
 
-    let min_lvl = if state.config.advanced { 0 } else { 8 };
+    // Hard floor for every curve, advanced mode included (see core::fan_guard).
+    let min_lvl = fan_guard::HARD_MIN_LEVEL as u32;
 
     // ── CORE TEMP CURVE (with rolling average + instant spool) ──
     let (core_level, decision_temp, is_instant) = if effective_core {
@@ -405,29 +403,18 @@ pub fn process_smart_fan(temp: f64, skin_temp: f64, gpu_temp: f64, cpu_watts: f6
         source = "safety";
     }
 
-    let current_time = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+    let current_time = now_secs();
+    let cooled_down =
+        current_time.saturating_sub(state.last_applied_time) >= state.config.cooldown_secs;
+    let should_apply = state.last_applied_level == 0
+        || target_level > state.last_applied_level
+        || (target_level < state.last_applied_level && cooled_down);
 
-
-    if state.last_applied_level == 0 {
-        state.last_applied_level = target_level;
+    if should_apply {
+        let lvl = SafeFanLevel::new(target_level);
+        state.last_applied_level = lvl.get();
         state.last_applied_time = current_time;
-        let padded = format!("{:02}", target_level);
-        apply_fan_mode(&format!("{}:{}", padded, padded));
-    } else if target_level > state.last_applied_level {
-        state.last_applied_level = target_level;
-        state.last_applied_time = current_time;
-        let padded = format!("{:02}", target_level);
-        apply_fan_mode(&format!("{}:{}", padded, padded));
-    } else if target_level < state.last_applied_level {
-        if current_time - state.last_applied_time >= state.config.cooldown_secs {
-            state.last_applied_level = target_level;
-            state.last_applied_time = current_time;
-            let padded = format!("{:02}", target_level);
-            apply_fan_mode(&format!("{}:{}", padded, padded));
-        }
+        fan_guard::apply(lvl);
     }
 
     SmartFanTick {
@@ -527,5 +514,52 @@ mod tests {
         assert_eq!(update_power_floor_at(&mut st, 0.0, 8, t0 + Duration::from_secs(1)), 34);
         st.config.use_power_curve = false;
         assert_eq!(update_power_floor_at(&mut st, 45.0, 8, t0 + Duration::from_secs(2)), 0);
+    }
+
+    // ── Fan safety regressions (v4.3.7 incident: Auto sent level 0 to the BIOS) ──
+
+    #[test]
+    fn auto_modes_never_parse_to_a_hardware_level() {
+        for mode in ["auto", "hp-auto", "smart", "smart-auto", "0:0", "00:00", "0", "", "garbage"] {
+            assert_eq!(parse_manual_level(mode), None, "mode {:?} must mean Smart Auto", mode);
+        }
+        assert_eq!(parse_manual_level("03:03"), Some(8), "below-floor manual level clamps up");
+        assert_eq!(parse_manual_level("30:30"), Some(30));
+        assert_eq!(parse_manual_level("max"), Some(39));
+    }
+
+    #[test]
+    fn smart_curve_never_writes_below_floor_even_in_advanced_mode() {
+        crate::core::fan_guard::take_test_writes();
+        let mut st = SmartFanState::default();
+        st.config.enabled = true;
+        st.config.advanced = true;
+        st.config.use_power_curve = false;
+        st.config.cooldown_secs = 0;
+        st.config.points = vec![
+            FanCurvePoint { temp: 30.0, level: 0 },
+            FanCurvePoint { temp: 60.0, level: 0 },
+        ];
+        st.config.skin_points = st.config.points.clone();
+        for temp in [35.0, 45.0, 55.0, 40.0, 33.0] {
+            let tick = process_smart_fan(temp, 30.0, 0.0, 5.0, &mut st);
+            assert!(tick.level >= 8, "tick level {} at {} °C", tick.level, temp);
+        }
+        let writes = crate::core::fan_guard::take_test_writes();
+        assert!(!writes.is_empty());
+        for w in writes {
+            let lvl: u32 = w.split(':').next().unwrap().parse().unwrap();
+            assert!(lvl >= 8, "hardware write {} below floor", w);
+        }
+    }
+
+    #[test]
+    fn invalid_sensor_on_first_tick_still_spins_the_fan() {
+        crate::core::fan_guard::take_test_writes();
+        let mut st = SmartFanState::default();
+        st.config.enabled = true;
+        let tick = process_smart_fan(0.0, 0.0, 0.0, 0.0, &mut st);
+        assert_eq!(tick.level, NO_TELEMETRY_LEVEL);
+        assert_eq!(crate::core::fan_guard::take_test_writes(), vec!["30:30".to_string()]);
     }
 }

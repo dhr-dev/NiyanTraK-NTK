@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, inject, OnDestroy, OnInit, DoCheck, ViewChild, ElementRef } from '@angular/core';
+import { Component, Input, Output, EventEmitter, inject, OnDestroy, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { FanCurveService } from '../../fan-curve.service';
@@ -95,10 +95,10 @@ import { FanCurveService } from '../../fan-curve.service';
                 <path d="M12 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm0-9a1 1 0 0 0-1 1v4.07a5.002 5.002 0 0 0-3.57 3.57H3.36a1 1 0 0 0 0 2h4.07a5.002 5.002 0 0 0 3.57 3.57v4.07a1 1 0 1 0 2 0v-4.07a5.002 5.002 0 0 0 3.57-3.57h4.07a1 1 0 1 0 0-2h-4.07a5.002 5.002 0 0 0-3.57-3.57V3a1 1 0 0 0-1-1z"/>
               </svg>
               <div class="center-rpm-stack">
-                <span class="center-rpm-val">{{ mode === 'hp-auto' ? 'Auto' : getRpm(level) }}</span>
-                <span class="center-rpm-unit" *ngIf="mode !== 'hp-auto'">RPM</span>
+                <span class="center-rpm-val">{{ getRpm(level) }}</span>
+                <span class="center-rpm-unit">RPM</span>
               </div>
-              <span class="center-sub-tag">{{ mode === 'hp-auto' ? 'HP Managed' : (mode === 'smart-auto' ? 'Smart · L' + level : 'Manual · L' + level) }}</span>
+              <span class="center-sub-tag">{{ mode === 'smart-auto' ? 'Smart · L' + level : 'Manual · L' + level }}</span>
             </div>
           </div>
 
@@ -111,15 +111,6 @@ import { FanCurveService } from '../../fan-curve.service';
         <!-- RIGHT: VERTICAL TABS & SAFETY (NO SLIDER) -->
         <div class="controls-zone">
           <div class="v-tabs-stack">
-            <!-- 1. HP Auto Tab -->
-            <button class="v-tab" [class.v-tab--active]="mode === 'hp-auto'" [disabled]="!isHp" (click)="setMode('hp-auto')">
-              <div class="v-tab-icon-row">
-                <span class="v-tab-dot v-tab-dot--amber"></span>
-                <span class="v-tab-name">HP Auto</span>
-              </div>
-              <span class="v-tab-hint">Thermal managed</span>
-            </button>
-
             <!-- 2. Smart Curve Tab with Earlier Gear Setting Icon next to it -->
             <div class="smart-tab-group" [class.smart-tab-group--active]="mode === 'smart-auto'">
               <button class="v-tab v-tab--smart" [class.v-tab--active]="mode === 'smart-auto'" [disabled]="!isHp" (click)="setMode('smart-auto')">
@@ -146,35 +137,11 @@ import { FanCurveService } from '../../fan-curve.service';
             </button>
           </div>
 
-          <!-- Zero RPM Safety Toggle -->
-          <div class="zero-rpm-row">
-            <div class="zero-rpm-wrapper" (click)="toggleZeroRpm()" role="button" tabindex="0" title="Unlock 0 RPM (Turns off fans completely)">
-              <div class="custom-switch custom-switch--danger" [class.custom-switch--on]="advanced">
-                <div class="switch-knob"></div>
-              </div>
-              <span class="zero-rpm-text" [class.zero-rpm-text--danger]="advanced">0 RPM Mode (Safety)</span>
-              <span *ngIf="advanced" class="danger-warn-icon">⚠️</span>
-            </div>
-          </div>
         </div>
 
       </div>
     </section>
 
-    <!-- FULLSCREEN WARNING OVERLAY -->
-    <div class="warning-overlay" *ngIf="showAdvancedWarning" (click)="cancelAdvanced()">
-      <div class="warning-modal" (click)="$event.stopPropagation()">
-        <span class="warning-icon-large">⚠️</span>
-        <h3 class="warning-modal-title">WARNING</h3>
-        <p class="warning-modal-text">Fan turn-off at 0 RPM unlocked. Proceed with caution.</p>
-        <div style="display: flex; gap: 12px; justify-content: center; width: 100%;">
-          <button class="warning-modal-btn" style="background: transparent; border: 1px solid rgba(255, 255, 255, 0.15); color: #cbd5e1;" (click)="cancelAdvanced()">Cancel</button>
-          <button class="warning-modal-btn" [disabled]="countdown > 0" (click)="acceptAdvanced()">
-            {{ countdown > 0 ? 'I Understand (' + countdown + 's)' : 'I Understand' }}
-          </button>
-        </div>
-      </div>
-    </div>
   `,
   styles: [`
     .card {
@@ -536,19 +503,6 @@ import { FanCurveService } from '../../fan-curve.service';
     }
 
     /* Zero RPM Row */
-    .zero-rpm-row {
-      display: flex;
-      align-items: center;
-      padding-top: 2px;
-    }
-    .zero-rpm-wrapper {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      user-select: none;
-      outline: none;
-    }
     .custom-switch {
       width: 28px;
       height: 16px;
@@ -576,16 +530,6 @@ import { FanCurveService } from '../../fan-curve.service';
     }
     .custom-switch--on .switch-knob {
       transform: translateX(12px);
-    }
-    .zero-rpm-text {
-      font-size: 8.5px;
-      font-weight: 600;
-      color: #94a3b8;
-      transition: all 150ms ease;
-    }
-    .zero-rpm-text--danger {
-      color: #ef4444 !important;
-      font-weight: 700 !important;
     }
     .danger-warn-icon {
       font-size: 8.5px;
@@ -693,37 +637,29 @@ import { FanCurveService } from '../../fan-curve.service';
     }
   `]
 })
-export class FanControlComponent implements OnInit, OnDestroy, DoCheck {
+export class FanControlComponent implements OnDestroy {
   @Input() loading: boolean = false;
   @Input() busy: boolean = false;
   @Input() isHp: boolean = true;
-  @Input() mode: 'hp-auto' | 'smart-auto' | 'manual' = 'manual';
+  @Input() mode: 'smart-auto' | 'manual' = 'manual';
   @Input() level: number = 30;
-  @Output() modeChange = new EventEmitter<'hp-auto' | 'smart-auto' | 'manual'>();
+  @Output() modeChange = new EventEmitter<'smart-auto' | 'manual'>();
   @Output() levelChange = new EventEmitter<number>();
   @Output() apply = new EventEmitter<void>();
   @Output() configureCurve = new EventEmitter<void>();
 
   @ViewChild('dialSvg') dialSvg!: ElementRef<SVGSVGElement>;
 
-  private fanCurveService = inject(FanCurveService);
 
-  showAdvancedWarning = false;
-  countdown = 3;
-  timer: any = null;
-  localAdvanced = false;
   private isDragging = false;
   private moveListener: any = null;
   private upListener: any = null;
   private touchMoveListener: any = null;
   private touchEndListener: any = null;
 
-  get advanced(): boolean {
-    return this.localAdvanced;
-  }
-
+  /** Hard fan floor (800 RPM) in every mode; the backend enforces it too (core::fan_guard). */
   get minLevel(): number {
-    return this.advanced ? 0 : 8;
+    return 8;
   }
 
   get fanPercentage(): number {
@@ -746,11 +682,10 @@ export class FanControlComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   get isFanStopped(): boolean {
-    return this.mode === 'manual' && this.level === 0;
+    return false; // the fan can never be stopped (hard floor, see core::fan_guard)
   }
 
   get fanSpinDuration(): string {
-    if (this.mode === 'hp-auto') return '2.5s';
     if (this.level === 0) return '0s';
     const minVal = this.minLevel;
     const pct = Math.max(0, Math.min(1, (this.level - minVal) / (39 - minVal)));
@@ -758,17 +693,7 @@ export class FanControlComponent implements OnInit, OnDestroy, DoCheck {
     return `${Math.max(0.35, sec).toFixed(2)}s`;
   }
 
-  ngOnInit() {
-    this.localAdvanced = this.fanCurveService.config.advanced;
-  }
-
-  ngDoCheck() {
-    if (this.localAdvanced !== this.fanCurveService.config.advanced && !this.showAdvancedWarning) {
-      this.localAdvanced = this.fanCurveService.config.advanced;
-    }
-  }
-
-  setMode(newMode: 'hp-auto' | 'smart-auto' | 'manual') {
+  setMode(newMode: 'smart-auto' | 'manual') {
     this.mode = newMode;
     this.modeChange.emit(newMode);
   }
@@ -871,52 +796,6 @@ export class FanControlComponent implements OnInit, OnDestroy, DoCheck {
     }
   }
 
-  toggleZeroRpm() {
-    this.onAdvancedChange(!this.localAdvanced);
-  }
-
-  onAdvancedChange(checked: boolean) {
-    if (checked) {
-      this.localAdvanced = true;
-      this.showAdvancedWarning = true;
-      this.countdown = 3;
-      if (this.timer) clearInterval(this.timer);
-      this.timer = setInterval(() => {
-        if (this.countdown > 0) {
-          this.countdown--;
-        } else {
-          clearInterval(this.timer);
-          this.timer = null;
-        }
-      }, 1000);
-    } else {
-      this.localAdvanced = false;
-      const config = { ...this.fanCurveService.config, advanced: false };
-      this.fanCurveService.saveConfig(config);
-      
-      if (this.level < 8) {
-        this.level = 8;
-        this.levelChange.emit(8);
-      }
-    }
-  }
-
-  acceptAdvanced() {
-    const config = { ...this.fanCurveService.config, advanced: true };
-    this.fanCurveService.saveConfig(config);
-    this.localAdvanced = true;
-    this.showAdvancedWarning = false;
-  }
-
-  cancelAdvanced() {
-    this.localAdvanced = false;
-    this.showAdvancedWarning = false;
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-  }
-
   getRpm(level: number): number {
     if (level === 0)                return 0;
     if (level === 8)                return 800;
@@ -930,9 +809,5 @@ export class FanControlComponent implements OnInit, OnDestroy, DoCheck {
 
   ngOnDestroy() {
     this.cleanupPointerListeners();
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
   }
 }

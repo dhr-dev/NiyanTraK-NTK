@@ -1128,21 +1128,23 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async applyFan() {
-    this.showToast(this.fanEnabled ? 'Calibrating fan velocity...' : 'Reverting fan to system control...', 'info');
+    // Auto in this app is Smart Auto: the fan is never handed a raw level 0 or to the
+    // BIOS (HP's own fan control does not react to heat). The backend clamps every
+    // level to the hard floor, see core::fan_guard.
+    if (!this.fanEnabled) {
+      await this.setFanMode('smart-auto');
+      return;
+    }
+    this.showToast('Calibrating fan velocity...', 'info');
 
     this.isFanBusy = true;
-    let level: string;
-    if (this.fanEnabled) {
-      const padded = String(this.fanLevel).padStart(2, '0');
-      level = `${padded}:${padded}`;
-    } else {
-      level = '0:0';
-    }
+    const padded = String(this.fanLevel).padStart(2, '0');
+    const level = `${padded}:${padded}`;
     try {
       const res = await invoke<string>('set_fan_mode', { mode: level });
       console.log(`[Fan] ${res}`);
       await new Promise(resolve => setTimeout(resolve, 600));
-      this.showToast(this.fanEnabled ? `Fan → ${this.getRpm(this.fanLevel)} RPM` : 'Fan → Auto', 'success');
+      this.showToast(`Fan → ${this.getRpm(this.fanLevel)} RPM`, 'success');
       await this.saveActiveProfileConfig();
     } catch (err) {
       this.showToast(`Failed to set fan: ${err}`, 'error');
@@ -1151,19 +1153,15 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  get fanMode(): 'hp-auto' | 'smart-auto' | 'manual' {
+  get fanMode(): 'smart-auto' | 'manual' {
     if (this.cpuLimits?.smart_fan_enabled) {
       return 'smart-auto';
     }
-    return this.fanEnabled ? 'manual' : 'hp-auto';
+    return this.fanEnabled ? 'manual' : 'smart-auto';
   }
 
-  async setFanMode(mode: 'hp-auto' | 'smart-auto' | 'manual') {
-    if (mode === 'hp-auto') {
-      this.fanEnabled = false;
-      await this.fanCurveService.setEnabled(false);
-      await this.applyFan();
-    } else if (mode === 'smart-auto') {
+  async setFanMode(mode: 'smart-auto' | 'manual') {
+    if (mode === 'smart-auto') {
       this.fanEnabled = true;
       await this.fanCurveService.setEnabled(true);
       await this.saveActiveProfileConfig();
@@ -1175,10 +1173,10 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async toggleFanControl() {
-    if (this.fanMode === 'hp-auto') {
+    if (this.fanMode === 'smart-auto') {
       await this.setFanMode('manual');
     } else {
-      await this.setFanMode('hp-auto');
+      await this.setFanMode('smart-auto');
     }
   }
 
@@ -1276,9 +1274,6 @@ export class AppComponent implements OnInit, OnDestroy {
     if (activeMode === 'smart-auto') {
       fanModeStr = 'smart';
       fanLabelStr = 'Smart Curve';
-    } else if (activeMode === 'hp-auto') {
-      fanModeStr = 'auto';
-      fanLabelStr = 'HP Auto';
     }
 
     const existingIndex = this.profiles.findIndex(p => p.label.toLowerCase() === trimmed.toLowerCase() && p.isCustom);

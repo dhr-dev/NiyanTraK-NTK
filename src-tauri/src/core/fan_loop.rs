@@ -11,14 +11,16 @@
 //! Cadence (kept deliberately light):
 //! - Smart fan on  → 1 s (fast enough for the power-lead curve to beat the heat)
 //! - Manual level  → 2 s (only the temperature safety override needs watching)
-//! - HP auto       → idle, no RyzenAdj spawns; the UI queries on demand
+//! - No fan mode   → never idle: level 0 is not a valid state, so the loop
+//!                   engages Smart Auto (see core::fan_guard)
 //! - GPU telemetry → every 3rd sampling tick (nvidia-smi is the heaviest call)
 
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
-use crate::core::fan::{apply_fan_mode, process_smart_fan};
+use crate::core::fan::{ensure_fan_running, process_smart_fan};
+use crate::core::fan_guard::{self, SafeFanLevel};
 use crate::core::gpu::{self, GpuTelemetry};
 use crate::core::ryzen_adj::{self, RyzenAdjResponse};
 use crate::AppState;
@@ -82,16 +84,32 @@ fn run(app: AppHandle) {
 
     loop {
         let state = app.state::<AppState>();
-        let (smart_on, manual_level) = match state.smart_fan.lock() {
+        let (mut smart_on, manual_level) = match state.smart_fan.lock() {
             Ok(sf) => (sf.config.enabled, sf.last_applied_level),
             Err(_) => (false, 0),
         };
 
         if !smart_on && manual_level == 0 {
-            // HP auto: BIOS owns the fan. Stay idle — no process spawns.
+            // No fan mode in effect. Level 0 is never a valid state (it used to mean
+            // "BIOS owns the fan" and silenced the safety override), so engage Smart
+            // Auto: the app keeps control and the floor + safety checks keep running.
+            match state.smart_fan.lock() {
+                Ok(mut sf) => {
+                    if !sf.config.enabled && sf.last_applied_level == 0 {
+                        sf.config.enabled = true;
+                        sf.reset_runtime();
+                        crate::core::logger::add_log(
+                            "[FanGuard] No fan mode active; engaging Smart Auto (fan level 0 is never allowed)",
+                        );
+                    }
+                    smart_on = sf.config.enabled;
+                }
+                Err(_) => {
+                    std::thread::sleep(IDLE_INTERVAL);
+                    continue;
+                }
+            }
             manual_override = None;
-            std::thread::sleep(IDLE_INTERVAL);
-            continue;
         }
 
         let started = Instant::now();
@@ -102,7 +120,13 @@ fn run(app: AppHandle) {
         tick = tick.wrapping_add(1);
 
         if !cpu.success {
-            // Not elevated / driver missing: don't hammer RyzenAdj.
+            // Not elevated / driver missing: don't hammer RyzenAdj. Smart Auto can't
+            // decide without readings, so make sure the fan is not left stopped.
+            if smart_on {
+                if let Ok(mut sf) = state.smart_fan.lock() {
+                    ensure_fan_running(&mut sf);
+                }
+            }
             std::thread::sleep(ERROR_BACKOFF);
             continue;
         }
@@ -142,16 +166,14 @@ fn run(app: AppHandle) {
             if overridden && target > manual_level {
                 override_clear_ticks = 0;
                 if manual_override.map(|(_, o)| o) != Some(target) {
-                    let padded = format!("{:02}", target);
-                    apply_fan_mode(&format!("{}:{}", padded, padded));
+                    fan_guard::apply(SafeFanLevel::new(target));
                     manual_override = Some((manual_level, target));
                 }
                 active = target;
             } else if let Some((_, o)) = manual_override {
                 override_clear_ticks += 1;
                 if override_clear_ticks >= SAFETY_RESTORE_TICKS {
-                    let padded = format!("{:02}", manual_level);
-                    apply_fan_mode(&format!("{}:{}", padded, padded));
+                    fan_guard::apply(SafeFanLevel::new(manual_level));
                     manual_override = None;
                 } else {
                     active = o;

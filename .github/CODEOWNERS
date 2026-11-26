@@ -1,0 +1,9 @@
+# Hardware fan safety gate: every change needs the owner's review.
+# (Takes effect on GitHub once branch protection requires code-owner review.)
+/src-tauri/src/core/fan_guard.rs        @dhr-dev
+/src-tauri/resources/OmenHwCtl.ps1      @dhr-dev
+/src-tauri/build.rs                     @dhr-dev
+/.claude/settings.json                  @dhr-dev
+/.claude/hooks/protect-fan-guard.cjs    @dhr-dev
+/.githooks/                             @dhr-dev
+/.github/CODEOWNERS                     @dhr-dev

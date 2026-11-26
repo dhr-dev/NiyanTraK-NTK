@@ -1,4 +1,5 @@
-use crate::core::fan::{apply_fan_mode, interpolate_fan_level, FanCurvePoint, SmartFanConfig};
+use crate::core::fan::{interpolate_fan_level, FanCurvePoint, SmartFanConfig};
+use crate::core::fan_guard::{self, SafeFanLevel};
 use crate::core::ryzen_adj::set_custom_limits;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -273,8 +274,8 @@ pub fn resolve_profile(
 
 /// Starting fan level when a profile switches to Smart Auto; the fan-control loop
 /// corrects it on its next tick.
-fn seed_level(smart_fan: &SmartFanConfig) -> u32 {
-    let mut seed = 8u32;
+pub fn seed_level(smart_fan: &SmartFanConfig) -> u32 {
+    let mut seed = fan_guard::HARD_MIN_LEVEL as u32;
     if smart_fan.use_core_curve && !smart_fan.points.is_empty() {
         seed = seed.max(interpolate_fan_level(65.0, &smart_fan.points));
     }
@@ -301,9 +302,10 @@ pub fn apply_resolved(profile: &ResolvedProfile, smart_fan: &mut SmartFanConfig)
 
     let has_temp_curve = profile.core_points.is_some() || profile.skin_points.is_some();
     let has_power_curve = profile.power_points.is_some();
-    let mut fan_level = profile.fan_level;
+    let fan_level: u32;
     let mut smart_enabled = false;
-    let mut fan_enabled = profile.fan_level > 0;
+    // The app always controls the fan: there is no "off" / BIOS / level-0 state.
+    let fan_enabled = true;
 
     // A bound power graph is applied on its own: it never changes which temperature
     // curves are active, it only replaces the power points and switches the input on.
@@ -312,8 +314,11 @@ pub fn apply_resolved(profile: &ResolvedProfile, smart_fan: &mut SmartFanConfig)
         smart_fan.use_power_curve = true;
     }
 
-    // Any bound graph (or a preset saved in smart mode) runs the profile on Smart Auto.
-    if has_temp_curve || has_power_curve || profile.fan_mode == "smart" || profile.fan_mode == "smart-auto" {
+    // Any bound graph, a preset saved in smart mode, or any "auto" / level-0 preset runs
+    // the profile on Smart Auto. Auto in this app is Smart Auto: level 0 is never sent.
+    let wants_auto = profile.fan_level == 0
+        || matches!(profile.fan_mode.as_str(), "smart" | "smart-auto" | "auto" | "hp-auto");
+    if has_temp_curve || has_power_curve || wants_auto {
         smart_fan.enabled = true;
         if has_temp_curve {
             if let Some(points) = &profile.core_points {
@@ -330,22 +335,15 @@ pub fn apply_resolved(profile: &ResolvedProfile, smart_fan: &mut SmartFanConfig)
             }
         }
 
-        let seed = seed_level(smart_fan);
-        let padded = format!("{:02}", seed);
-        apply_fan_mode(&format!("{}:{}", padded, padded));
-        fan_level = seed;
+        let seed = SafeFanLevel::new(seed_level(smart_fan));
+        fan_guard::apply(seed);
+        fan_level = seed.get();
         smart_enabled = true;
-        fan_enabled = true;
     } else {
         smart_fan.enabled = false;
-        let cmd = if profile.fan_level == 0 || profile.fan_mode == "auto" || profile.fan_mode == "hp-auto" {
-            fan_enabled = false;
-            "0:0".to_string()
-        } else {
-            let padded = format!("{:02}", profile.fan_level);
-            format!("{}:{}", padded, padded)
-        };
-        apply_fan_mode(&cmd);
+        let lvl = SafeFanLevel::new(profile.fan_level);
+        fan_guard::apply(lvl);
+        fan_level = lvl.get();
     }
 
     AppliedProfile {

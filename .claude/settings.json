@@ -20,7 +20,35 @@
       "Read(./**/*.exe)",
       "Read(./**/*.dll)",
       "Read(./**/*.sys)",
-      "Read(./**/*.bin)"
+      "Read(./**/*.bin)",
+
+      "Edit(/src-tauri/src/core/fan_guard.rs)",
+      "Write(/src-tauri/src/core/fan_guard.rs)",
+      "Edit(/src-tauri/resources/OmenHwCtl.ps1)",
+      "Write(/src-tauri/resources/OmenHwCtl.ps1)",
+      "Edit(/src-tauri/build.rs)",
+      "Write(/src-tauri/build.rs)",
+      "Edit(/.claude/settings.json)",
+      "Write(/.claude/settings.json)",
+      "Edit(/.claude/hooks/**)",
+      "Write(/.claude/hooks/**)",
+      "Edit(/.githooks/**)",
+      "Write(/.githooks/**)",
+      "Edit(/.github/CODEOWNERS)",
+      "Write(/.github/CODEOWNERS)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect-fan-guard.cjs\""
+          }
+        ]
+      }
     ]
   }
 }
