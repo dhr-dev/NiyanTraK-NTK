@@ -37,21 +37,9 @@ import { CommonModule } from '@angular/common';
       ></div>
     </div>
   `,
-  styles: [`
-    .slider-container {
-      user-select: none;
-    }
-    .styled-thumb {
-      top: 50%;
-      transform: translate(-50%, -50%) scale(1);
-    }
-    .slider-container:hover .styled-thumb:not(.opacity-40) {
-      transform: translate(-50%, -50%) scale(1.15);
-    }
-    .native-slider:active ~ .styled-thumb:not(.opacity-40) {
-      transform: translate(-50%, -50%) scale(1.2);
-    }
-  `]
+  styles:[`.slider-container{position:relative;min-height:32px;user-select:none}.slider-container>div:first-child{height:4px!important;border-radius:var(--ntk-radius-pill)!important;background:var(--ntk-color-border-strong)!important}.slider-container>div:nth-child(2){height:4px!important;border-radius:var(--ntk-radius-pill)!important;background:var(--ntk-color-accent)!important}
+.styled-thumb{width:14px!important;height:14px!important;border:2px solid var(--ntk-color-surface);background:var(--ntk-color-accent)!important;box-shadow:0 0 0 1px rgb(59 130 246 / 35%),0 2px 7px rgb(0 0 0 / 25%);transition:transform var(--ntk-duration-fast),box-shadow var(--ntk-duration-fast)!important}.slider-container:hover .styled-thumb:not(.opacity-40){transform:translate(-50%,-50%) scale(1.12)}.native-slider{height:32px!important;cursor:pointer}.native-slider:focus-visible{outline:none}.native-slider:focus-visible~.styled-thumb{outline:2px solid var(--ntk-color-focus);outline-offset:4px}.native-slider:active~.styled-thumb:not(.opacity-40){transform:translate(-50%,-50%) scale(1.18)}.styled-thumb.opacity-40{box-shadow:none}
+@media(prefers-reduced-motion:reduce){.slider-container *{transition-duration:.01ms!important}}`]
 })
 export class RangeSliderComponent implements OnChanges {
   @Input() min: number = 0;

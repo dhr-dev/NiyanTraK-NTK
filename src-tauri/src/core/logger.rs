@@ -18,7 +18,7 @@ fn get_buffer() -> &'static Mutex<Vec<LogEntry>> {
 pub fn add_log(msg: &str) {
     if let Ok(mut buffer) = get_buffer().lock() {
         let now = Instant::now();
-        
+
         // Simple, portable time stamp formatter (HH:MM:SS)
         let wall_time = match SystemTime::now().duration_since(UNIX_EPOCH) {
             Ok(d) => {
@@ -46,7 +46,7 @@ pub fn add_log(msg: &str) {
 pub fn get_recent_logs() -> String {
     if let Ok(mut buffer) = get_buffer().lock() {
         let now = Instant::now();
-        
+
         // Retain fresh logs before building the string
         buffer.retain(|entry| now.duration_since(entry.timestamp).as_secs() <= 120);
 

@@ -1,16 +1,16 @@
 # NiyanTraK (NTK) (Only Ryzen CPU support for now)
 
 > [!WARNING]
-> **SAFETY & LIABILITY DISCLAIMER:** This utility is capable of overriding low-level CPU power borders and Embedded Controller fan curves. Setting values incorrectly can cause thermal throttling or instability. By using this software, you assume all risks. The developer is NOT responsible for any hardware damage or data loss.
+> **SAFETY & LIABILITY DISCLAIMER:** NiyanTraK uses the signed PawnIO RyzenSMU module for AMD CPU access. Install the official signed PawnIO driver separately; unsupported CPUs or unavailable telemetry keep dependent features disabled. Use hardware controls responsibly; the developer is not responsible for hardware damage or data loss.
 
-NiyanTraK is a premium, open-source Windows hardware utility designed to customize CPU power limits and fan speeds on HP Victus, Omen, and Pavilion Gaming series laptops.
+NiyanTraK is an open-source Windows hardware utility for HP Victus, Omen, and Pavilion Gaming laptops. Manual HP fan control, AMD CPU telemetry, and supported Ryzen power tuning use separate hardware backends.
 
 > [!NOTE]
-> **AMD RYZEN PROCESSORS ONLY:** In this release, CPU power tuning and temperature telemetry query RyzenAdj registers directly. As a result, NTK is currently **AMD-exclusive**. Intel CPU support (via WMI/Hardware Monitor sensors) is planned for a future release.
+> **SECURITY NOTICE:** The legacy WinRing0/InpOut driver has been removed. AMD CPU access now uses the signed PawnIO RyzenSMU module; install the official signed PawnIO driver separately from https://pawnio.eu. NiyanTraK does not install a kernel driver automatically. CPU features remain unavailable when PawnIO, a supported CPU family, or valid telemetry is missing. Do not restore or whitelist WinRing0.
 
 
 > [!IMPORTANT]
-> **ADMINISTRATOR ELEVATION REQUIRED:** Because this tool writes low-level registers via `RyzenAdj` and handles direct Embedded Controller (EC) communication through a persistent PowerShell daemon (`OmenHwCtl.ps1`), **you must run NiyanTraK as Administrator** to allow hardware queries and overrides to function.
+> **ADMINISTRATOR ELEVATION REQUIRED:** NiyanTraK requires Administrator permissions for HP Embedded Controller fan-control operations through `OmenHwCtl.ps1`. CPU power tuning requires the official signed PawnIO driver.
 
 ---
 
@@ -32,13 +32,13 @@ The utility has been successfully tested on the following laptop models:
 - **HP Pavilion Gaming** (AMD Ryzen 5 5600H)
 - **HP Victus 15 / 16** (AMD Ryzen 5 8645HS)
 
-*Note: While designed for HP laptops, other systems can override safety block limits at their own risk using the "Disable Safety Limits" toggle in the interface.*
+*The listed models were tested with earlier hardware-backend versions. The PawnIO replacement still requires fresh validation on each model/BIOS combination before it can be considered verified.*
 
 ---
 
 ## Telemetry & Debug Logs
 
-All diagnostic logs, thermal decisions, and RyzenAdj telemetry exports are saved in your user profile's standard documents folder:
+Application diagnostic logs and exported reports are saved in your user profile's standard documents folder:
 
 * **Log Export Directory:** `%USERPROFILE%\Documents\NTK\` (`C:\Users\<YourUsername>\Documents\NTK\`)
 
@@ -55,9 +55,9 @@ All diagnostic logs, thermal decisions, and RyzenAdj telemetry exports are saved
 
 ## Key Features
 
-- **Ryzen CPU Tuning**: Refine RyzenAdj CPU power thresholds (TDP limits, Temperature limits) dynamically.
-- **Smart Auto Step-Curves**: Customize stepped smart fan curves operating on discrete temperature lookup coordinates for optimal acoustics.
-- **Dual-Sensor Safety Safeguards**: Automatically forces fan speeds to Level 39 (max speed) if the CPU reaches $\ge$ 95°C or the skin temperature reaches $\ge$ 56°C. Sets speeds to at least Level 30 if CPU reaches $\ge$ 90°C or skin temperature reaches $\ge$ 52°C.
+- **Manual Fan Control**: Set HP fan levels through the supported OmenHwCtl Embedded Controller interface.
+- **CPU Power Tuning & Telemetry**: Uses the signed PawnIO RyzenSMU module; supported AMD families are detected at runtime and writes are checked against live PM-table readback.
+- **Smart Auto Fan Curves & Stress Testing**: Enabled only when PawnIO provides valid live CPU temperature telemetry; stress tests stop automatically if telemetry is lost or thermal limits are reached.
 - **Persistent PowerShell Daemon**: Low-latency Embedded Controller writes bypass startup overheads (<20ms delay).
 - **First-Boot Verification**: Automatic Windows Registry queries check BIOS compatibility.
 
@@ -85,15 +85,22 @@ To compile NiyanTraK from source, make sure you have the following installed:
    npm install
    ```
 
-3. Run in Development Mode:
+3. Stage the signed RyzenSMU module and its pinned upstream release:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File ./scripts/fetch-pawnio-module.ps1
+   ```
+   Install the official signed PawnIO driver separately from https://pawnio.eu if you want CPU telemetry and tuning.
+
+4. Run in Development Mode:
    To simplify setup and handle the required Administrator elevation automatically, we provide a bootstrap script:
    ```bash
    npm run dev-up
    ```
    *This executes `dev-up.ps1` under the hood, which will prompt a Windows User Account Control (UAC) dialog for elevation and launch the elevated development server.*
 
-4. Build Production Bundle Installer:
+5. Build Production Bundle Installer:
    ```bash
+   powershell -ExecutionPolicy Bypass -File ./scripts/fetch-pawnio-module.ps1
    npm run tauri build
    ```
    The compiled `.msi` and `.exe` installers will be generated under `src-tauri/target/release/bundle/`.
@@ -110,7 +117,8 @@ This project is licensed under the [GPL-3.0 License](LICENSE) - see the LICENSE 
 
 NiyanTraK relies on and is inspired by the following open-source hardware projects:
 
-- **[RyzenAdj](https://github.com/FlyGoat/RyzenAdj)** (`https://github.com/FlyGoat/RyzenAdj`): Developed by FlyGoat and contributors (licensed under LGPL-3.0). It provides the underlying raw AMD APU power boundary registers control.
+- **[PawnIO](https://pawnio.eu/)** and **[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)**: Signed Windows hardware-access driver and official RyzenSMU module used for AMD SMU communication.
+- **[RyzenAdj](https://github.com/FlyGoat/RyzenAdj)**: Reference for AMD power-limit commands and PM-table telemetry offsets; its WinRing0-based Windows access layer is not used.
 - **[OmenHwCtl](https://github.com/GeographicCone/OmenHwCtl)** (`https://github.com/GeographicCone/OmenHwCtl`): Developed by GeographicCone and contributors. It provides the underlying HP BIOS WMI Embedded Controller commands (`OmenHwCtl.ps1`) for fan control operations.
 - **[fanControl](https://github.com/Giacomix02/fanControl)** (`https://github.com/Giacomix02/fanControl`): Developed by Giacomix02. This project served as the initial reference and introduced us to utilizing OmenHwCtl Embedded Controller command mappings.
 

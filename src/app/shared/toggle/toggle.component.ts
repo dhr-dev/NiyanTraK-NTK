@@ -19,15 +19,8 @@ import { CommonModule } from '@angular/common';
       ></span>
     </button>
   `,
-  styles: [`
-    .toggle-container {
-      transition: background-color 150ms ease;
-    }
-    span {
-      transition: transform 150ms ease;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-    }
-  `]
+  styles:[`.toggle-container{width:38px!important;height:22px!important;min-width:38px;align-items:center;border:1px solid var(--ntk-color-border-strong)!important;background:var(--ntk-color-surface-inset)!important;transition:background var(--ntk-duration-fast),border-color var(--ntk-duration-fast)!important}.toggle-container.bg-accent-blue{border-color:var(--ntk-color-accent)!important;background:var(--ntk-color-accent)!important}.toggle-container span{width:14px!important;height:14px!important;margin-top:0!important;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0 / 28%);transition:translate var(--ntk-duration-fast)!important}.toggle-container span.translate-x-\\[2px\\]{transform:translateX(3px)!important}.toggle-container span.translate-x-\\[16px\\]{transform:translateX(19px)!important}.toggle-container:focus-visible{outline:2px solid var(--ntk-color-focus)!important;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){.toggle-container,.toggle-container span{transition:none!important}}`]
 })
 export class ToggleComponent {
   @Input() on: boolean = false;

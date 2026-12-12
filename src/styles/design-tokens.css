@@ -1,0 +1,103 @@
+:root {
+  color-scheme: dark;
+
+  /* Brand */
+  --ntk-color-accent: #3b82f6;
+  --ntk-color-accent-hover: #60a5fa;
+  --ntk-color-accent-active: #2563eb;
+  --ntk-color-accent-soft: rgb(59 130 246 / 14%);
+  --ntk-color-focus: #60a5fa;
+  --ntk-color-selection: rgb(59 130 246 / 32%);
+
+  /* Canvas and surfaces */
+  --ntk-color-canvas: #090c12;
+  --ntk-color-surface: #111722;
+  --ntk-color-surface-raised: #182232;
+  --ntk-color-surface-overlay: #1d293b;
+  --ntk-color-surface-inset: #0c121c;
+
+  /* Text */
+  --ntk-color-text-primary: #f1f5fb;
+  --ntk-color-text-secondary: #a1adbd;
+  --ntk-color-text-muted: #738197;
+  --ntk-color-text-disabled: #566174;
+  --ntk-color-text-on-accent: #ffffff;
+
+  /* Borders and status */
+  --ntk-color-border: rgb(148 163 184 / 13%);
+  --ntk-color-border-strong: rgb(148 163 184 / 22%);
+  --ntk-color-success: #22c55e;
+  --ntk-color-success-soft: rgb(34 197 94 / 12%);
+  --ntk-color-warning: #f59e0b;
+  --ntk-color-warning-soft: rgb(245 158 11 / 12%);
+  --ntk-color-danger: #ef4444;
+  --ntk-color-danger-soft: rgb(239 68 68 / 12%);
+  --ntk-color-info: #60a5fa;
+  --ntk-color-info-soft: rgb(96 165 250 / 12%);
+
+  /* Typography */
+  --ntk-font-sans: "Inter", "Segoe UI", Roboto, sans-serif;
+  --ntk-font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --ntk-text-xs: 0.75rem;
+  --ntk-text-sm: 0.875rem;
+  --ntk-text-base: 1rem;
+  --ntk-text-lg: 1.125rem;
+  --ntk-text-xl: 1.25rem;
+  --ntk-text-2xl: 1.5rem;
+  --ntk-text-3xl: 1.875rem;
+
+  /* Spacing: 4px base */
+  --ntk-space-1: 0.25rem;
+  --ntk-space-2: 0.5rem;
+  --ntk-space-3: 0.75rem;
+  --ntk-space-4: 1rem;
+  --ntk-space-5: 1.25rem;
+  --ntk-space-6: 1.5rem;
+  --ntk-space-8: 2rem;
+  --ntk-space-10: 2.5rem;
+  --ntk-space-12: 3rem;
+
+  /* Shape and depth */
+  --ntk-radius-sm: 0.375rem;
+  --ntk-radius-md: 0.625rem;
+  --ntk-radius-lg: 0.875rem;
+  --ntk-radius-xl: 1.125rem;
+  --ntk-radius-pill: 999px;
+  --ntk-shadow-surface: 0 1px 2px rgb(0 0 0 / 18%);
+  --ntk-shadow-raised: 0 12px 32px rgb(0 0 0 / 22%);
+  --ntk-shadow-overlay: 0 20px 48px rgb(0 0 0 / 35%);
+
+  /* Motion */
+  --ntk-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ntk-duration-fast: 120ms;
+  --ntk-duration-normal: 180ms;
+  --ntk-duration-slow: 260ms;
+
+  /* Layering */
+  --ntk-z-base: 0;
+  --ntk-z-sticky: 10;
+  --ntk-z-dropdown: 20;
+  --ntk-z-overlay: 40;
+  --ntk-z-modal: 50;
+  --ntk-z-toast: 60;
+
+  --ntk-color-scrollbar-thumb: rgb(148 163 184 / 22%);
+  --ntk-color-scrollbar-thumb-hover: rgb(148 163 184 / 38%);
+
+  /* Backward-compatible aliases for existing components during migration. */
+  --bg-color: var(--ntk-color-canvas);
+  --panel-bg: var(--ntk-color-surface);
+  --border-color: var(--ntk-color-border);
+  --primary: var(--ntk-color-accent);
+  --primary-hover: var(--ntk-color-accent-hover);
+  --success: var(--ntk-color-success);
+  --error: var(--ntk-color-danger);
+  --info: var(--ntk-color-info);
+  --text-primary: var(--ntk-color-text-primary);
+  --text-muted: var(--ntk-color-text-muted);
+  --transition-smooth: all var(--ntk-duration-normal) var(--ntk-ease-standard);
+}
+
+html {
+  scroll-behavior: smooth;
+}

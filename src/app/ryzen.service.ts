@@ -19,26 +19,33 @@ export interface RyzenAdjResponse {
   success: boolean;
   message: string;
   data?: {
-    stapm_limit?: number;
-    stapm_value?: number;
-    fast_limit?: number;
-    fast_value?: number;
-    slow_limit?: number;
-    slow_value?: number;
-    stapm_time?: number;
-    slow_time?: number;
-    tctl_limit?: number;
-    tctl_value?: number;
-    apu_skin_limit?: number;
-    apu_skin_value?: number;
-    dgpu_skin_limit?: number;
-    dgpu_skin_value?: number;
+    stapm_limit?: number | null;
+    stapm_value?: number | null;
+    fast_limit?: number | null;
+    fast_value?: number | null;
+    slow_limit?: number | null;
+    slow_value?: number | null;
+    stapm_time?: number | null;
+    slow_time?: number | null;
+    tctl_limit?: number | null;
+    tctl_value?: number | null;
+    apu_skin_limit?: number | null;
+    apu_skin_value?: number | null;
+    dgpu_skin_limit?: number | null;
+    dgpu_skin_value?: number | null;
     dgpu_brand?: string;
     cpu_name?: string;
     stdout?: string;
     stderr?: string;
     smart_fan_enabled?: boolean;
     smart_fan_active_level?: number;
+    telemetry_available?: boolean;
+    cpu_temperature_available?: boolean;
+    power_tuning_supported?: boolean;
+    stapm_bios_controlled?: boolean;
+    ryzen_smu_module_version?: string;
+    cpu_code_name?: number;
+    pm_table_version?: number;
     smart_fan_decision_temp?: number;
   };
 }
@@ -112,12 +119,12 @@ export class RyzenService {
     }
   }
 
-  async startCpuStress(): Promise<boolean> {
+  async startCpuStress(durationSecs: number, intensity: string): Promise<boolean> {
     try {
-      return await invoke<boolean>('start_cpu_stress');
+      return await invoke<boolean>('start_cpu_stress', { durationSecs, intensity });
     } catch (err) {
       console.error('[RyzenService] Failed to start CPU Stress Test:', err);
-      return false;
+      throw err;
     }
   }
 
@@ -126,7 +133,7 @@ export class RyzenService {
       return await invoke<boolean>('stop_cpu_stress');
     } catch (err) {
       console.error('[RyzenService] Failed to stop CPU Stress Test:', err);
-      return false;
+      throw err;
     }
   }
 
@@ -135,7 +142,7 @@ export class RyzenService {
       return await invoke<boolean>('get_stress_status');
     } catch (err) {
       console.error('[RyzenService] Failed to query CPU Stress status:', err);
-      return false;
+      throw err;
     }
   }
 

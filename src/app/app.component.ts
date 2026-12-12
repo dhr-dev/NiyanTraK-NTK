@@ -13,16 +13,15 @@ import { TopBarComponent } from './components/top-bar/top-bar.component';
 import { StressBannerComponent } from './components/stress-banner/stress-banner.component';
 import { MonitorStripComponent } from './components/monitor-strip/monitor-strip.component';
 import { ProfilesDrawerComponent } from './components/profiles-drawer/profiles-drawer.component';
-import { BezelStripsComponent } from './components/bezel-strips/bezel-strips.component';
 import { FanControlComponent } from './components/fan-control/fan-control.component';
 import { CPUPowerPanelComponent } from './components/cpu-power-panel/cpu-power-panel.component';
 import { StressPanelComponent } from './components/stress-panel/stress-panel.component';
-import { FooterStripComponent } from './components/footer-strip/footer-strip.component';
 import { SettingsPanelComponent } from './components/settings-panel/settings-panel.component';
 import { WidgetComponent } from './components/widget/widget.component';
 import { FanCurvePanelComponent } from './components/fan-curve-panel/fan-curve-panel.component';
 import { WarningModalComponent } from './components/warning-modal/warning-modal.component';
 import { AboutPanelComponent } from './components/about-panel/about-panel.component';
+import { DiagnosticsPanelComponent } from './components/diagnostics-panel/diagnostics-panel.component';
 
 @Component({
   selector: 'app-root',
@@ -35,286 +34,92 @@ import { AboutPanelComponent } from './components/about-panel/about-panel.compon
     StressBannerComponent,
     MonitorStripComponent,
     ProfilesDrawerComponent,
-    BezelStripsComponent,
     FanControlComponent,
     CPUPowerPanelComponent,
     StressPanelComponent,
-    FooterStripComponent,
     SettingsPanelComponent,
     WidgetComponent,
     FanCurvePanelComponent,
     WarningModalComponent,
-    AboutPanelComponent
+    AboutPanelComponent,
+    DiagnosticsPanelComponent
   ],
   template: `
-    <ng-container *ngIf="isWidget; else fullAppShell">
-      <app-widget></app-widget>
-    </ng-container>
-
+    <ng-container *ngIf="isWidget; else fullAppShell"><app-widget></app-widget></ng-container>
     <ng-template #fullAppShell>
-      <app-warning-modal
-        *ngIf="showWarningModal"
-        [systemInfo]="systemInfo"
-        (accepted)="onWarningAccepted()"
-        (exit)="onWarningExit()"
-      ></app-warning-modal>
-
+      <app-warning-modal *ngIf="showWarningModal" [systemInfo]="systemInfo" (accepted)="onWarningAccepted()" (exit)="onWarningExit()"></app-warning-modal>
       <div class="app-shell">
-
-        <!-- TOP BAR -->
-        <app-top-bar 
-          [statusText]="statusPillText"
-          [activeProfileLabel]="activeProfileLabel"
-          [activeToast]="activeToast"
-          [cpuName]="cpuName"
-          [unsavedChanges]="fanCurveDirty"
-          [isAboutPage]="activePage === 'about'"
-          (back)="changePage('quick')"
-        ></app-top-bar>
-
-        <!-- MAIN CONTAINER -->
+        <app-top-bar [statusText]="statusPillText" [activeProfileLabel]="activeProfileLabel" [activeToast]="activeToast" [cpuName]="cpuName" [unsavedChanges]="fanCurveDirty" [isAboutPage]="activePage === 'about'" (back)="changePage('quick')"></app-top-bar>
+        <div class="power-transition-warning" *ngIf="cpuLimits?.applied_limits_match === false">Firmware-reported CPU limits no longer match the last verified settings while on {{ cpuLimits?.power_source === 'battery' ? 'battery power' : cpuLimits?.power_source === 'ac' ? 'AC power' : 'the current power state' }}. No automatic reapplication has been performed.</div>
         <div class="main-container">
-
-          <!-- LEFT: NAV RAIL -->
-          <app-nav-rail *ngIf="activePage !== 'about'" [activePage]="activePage" (pageChange)="changePage($event)"></app-nav-rail>
-
-          <div class="main-frame-body" [class.main-frame-body--blended]="activePage === 'about'">
-            <!-- STRESS BANNER -->
-            <app-stress-banner
-              [active]="stressActive"
-              [percent]="stressPercent"
-              [remaining]="stressRemaining"
-              (stop)="toggleStressTest()"
-            ></app-stress-banner>
-
-            <!-- MONITOR STRIP (Sticky Mode, maximized or fullscreen) -->
-            <app-monitor-strip *ngIf="isStickyMonitor && activePage !== 'about'"
-              [metrics]="monitorMetrics"
-              [peakFast]="peakFastPpt"
-              [peakSlow]="peakSlowPpt"
-              [peakTemp]="peakTemp"
-              [dgpuBrand]="dgpuBrand"
-              [compactMode]="activePage === 'fancurve' || activePage === 'settings'"
-              (reset)="resetPeaks()"
-              [isSticky]="true"
-            ></app-monitor-strip>
-
-            <!-- PROFILES DRAWER (Sticky Mode, maximized or fullscreen) -->
-            <app-profiles-drawer *ngIf="isStickyMonitor && activePage === 'quick'"
-              [open]="profilesOpen"
-              [currentProfile]="profileName"
-              [profiles]="profiles"
-              (selectProfile)="onSelectProfile($event)"
-              (savePreset)="saveCustomPreset($event)"
-              (deletePreset)="deleteCustomPreset($event)"
-              (togglePin)="togglePresetPin($event)"
-              [isSticky]="true"
-            ></app-profiles-drawer>
-
-            <!-- BEZEL RIBBONS: Profiles + Stress on right edge -->
-            <app-bezel-strips
-              [stressActive]="stressActive"
-              (toggleStress)="toggleStressTest()"
-              (toggleWidget)="toggleWidget()"
-              (resetPeaks)="resetPeaks()"
-            ></app-bezel-strips>
-
-            <!-- VIEWPORT: SCROLLABLE PAGES -->
-            <main class="viewport">
-              <!-- MONITOR STRIP (Non-Sticky Scrollable Mode, when not maximized) -->
-              <app-monitor-strip *ngIf="!isStickyMonitor && activePage !== 'about'"
-                [metrics]="monitorMetrics"
-                [peakFast]="peakFastPpt"
-                [peakSlow]="peakSlowPpt"
-                [peakTemp]="peakTemp"
-                [dgpuBrand]="dgpuBrand"
-                [compactMode]="activePage === 'fancurve' || activePage === 'settings'"
-                (reset)="resetPeaks()"
-                [isSticky]="false"
-                style="margin-bottom: 12px; display: block;"
-              ></app-monitor-strip>
-
-              <!-- PROFILES DRAWER (Non-Sticky Scrollable Mode, when not maximized) -->
-              <app-profiles-drawer *ngIf="!isStickyMonitor && activePage === 'quick'"
-                [open]="profilesOpen"
-                [currentProfile]="profileName"
-                [profiles]="profiles"
-                (selectProfile)="onSelectProfile($event)"
-                (savePreset)="saveCustomPreset($event)"
-                (deletePreset)="deleteCustomPreset($event)"
-                (togglePin)="togglePresetPin($event)"
-                [isSticky]="false"
-                style="margin-bottom: 12px; display: block;"
-              ></app-profiles-drawer>
-
-              <!-- QUICK CONTROL PAGE -->
-              <div *ngIf="activePage === 'quick'" class="page-quick">
-                <!-- FAN CONTROL CARD -->
-                <app-fan-control
-                  [mode]="fanMode"
-                  [level]="fanLevel"
-                  (modeChange)="setFanMode($event)"
-                  (levelChange)="fanLevel = $event"
-                  (apply)="applyFan()"
-                  (configureCurve)="changePage('fancurve')"
-                ></app-fan-control>
-
-                <!-- RIGHT COLUMN: CPU Power limit stacked -->
-                <aside class="right-col">
-                  <app-cpu-power-panel
-                    [mode]="cpuMode"
-                    [tdp]="cpuTdp"
-                    (tdpChange)="cpuTdp = $event; cpuMode = 'custom'; profileName = 'custom'"
-                    [tempLimit]="cpuTempLimit"
-                    (tempLimitChange)="cpuTempLimit = $event; cpuMode = 'custom'; profileName = 'custom'"
-                    (apply)="applyCustomTdp()"
-                  ></app-cpu-power-panel>
-                </aside>
-              </div>
-
-              <!-- STRESS TEST DETAIL PAGE -->
-              <app-stress-panel *ngIf="activePage === 'stress'"
-                [stressActive]="stressActive"
-                [stressDuration]="stressDuration"
-                [stressTotal]="stressTotal"
-                [stressSelectedDuration]="stressSelectedDuration"
-                [stressSelectedIntensity]="stressSelectedIntensity"
-                (selectDuration)="stressSelectedDuration = $event; stressTotal = $event"
-                (selectIntensity)="stressSelectedIntensity = $event"
-                (toggleStress)="toggleStressTest()"
-              ></app-stress-panel>
-
-              <!-- SYSTEM SETTINGS PAGE -->
-              <app-settings-panel *ngIf="activePage === 'settings'" (showToast)="showToast($event.message, $event.type)"></app-settings-panel>
-
-               <!-- FAN CURVE PANEL -->
-              <app-fan-curve-panel *ngIf="activePage === 'fancurve'" (showToast)="showToast($event.message, $event.type)" (unsavedChanges)="fanCurveDirty = $event"></app-fan-curve-panel>
-
-              <!-- ABOUT PANEL -->
-              <app-about-panel *ngIf="activePage === 'about'" (showToast)="showToast($event.message, $event.type)"></app-about-panel>
-
-            </main>
-
-            <!-- FOOTER -->
-            <app-footer-strip></app-footer-strip>
-          </div>
-
-        </div><!-- /main-container -->
-
+          <app-nav-rail [activePage]="activePage" [stressActive]="stressActive" (pageChange)="changePage($event)" (toggleWidget)="toggleWidget()"></app-nav-rail>
+          <main class="main-frame-body">
+            <app-stress-banner *ngIf="stressActive" [active]="stressActive" [percent]="stressPercent" [remaining]="stressRemaining" (stop)="toggleStressTest()"></app-stress-banner>
+            <div class="viewport">
+              <ng-container *ngIf="activePage === 'quick'">
+                <header class="page-heading"><div><p class="eyebrow">SYSTEM OVERVIEW</p><h1>Overview</h1><p class="page-subtitle">Live hardware status and quick controls for your system.</p></div><div class="page-heading-status" [class.is-running]="stressActive"><span class="status-dot"></span>{{ stressActive ? 'Stress test running' : 'Monitoring active' }}</div></header>
+                <section class="overview-section"><div class="section-heading"><div><h2>Live telemetry</h2><p>Real-time power, thermal and cooling behavior.</p></div><button class="text-action" type="button" (click)="changePage('monitoring')">Detailed monitoring →</button></div>
+                  <app-monitor-strip [metrics]="monitorMetrics" [peakFast]="peakFastPpt" [peakSlow]="peakSlowPpt" [peakTemp]="peakTemp" [dgpuBrand]="dgpuBrand" [compactMode]="false" [isSticky]="false" (reset)="resetPeaks()"></app-monitor-strip>
+                </section>
+                <section class="overview-section"><div class="section-heading"><div><h2>Performance profiles</h2><p>Choose a preset or customize your own power behavior.</p></div></div>
+                  <app-profiles-drawer [open]="true" [currentProfile]="profileName" [profiles]="profiles" [isSticky]="false" (selectProfile)="onSelectProfile($event)" (savePreset)="saveCustomPreset($event)" (deletePreset)="deleteCustomPreset($event)" (togglePin)="togglePresetPin($event)"></app-profiles-drawer>
+                </section>
+                <section class="overview-section"><div class="section-heading"><div><h2>Quick controls</h2><p>Adjust cooling behavior and CPU power limits.</p></div></div>
+                  <div class="overview-controls">
+                    <app-fan-control [mode]="fanMode" [level]="fanLevel" [smartFanSupported]="smartFanSupported" (modeChange)="setFanMode($event)" (levelChange)="fanLevel = $event" (apply)="applyFan()" (configureCurve)="changePage('fancurve')"></app-fan-control>
+                    <app-cpu-power-panel [mode]="cpuMode" [tdp]="cpuTdp" [supported]="cpuTuningSupported" (tdpChange)="cpuTdp = $event; cpuMode = 'custom'; profileName = 'custom'" [tempLimit]="cpuTempLimit" (tempLimitChange)="cpuTempLimit = $event; cpuMode = 'custom'; profileName = 'custom'" (apply)="applyCustomTdp()"></app-cpu-power-panel>
+                  </div>
+                </section>
+              </ng-container>
+              <ng-container *ngIf="activePage === 'monitoring'">
+                <header class="page-heading"><div><p class="eyebrow">HARDWARE TELEMETRY</p><h1>Monitoring</h1><p class="page-subtitle">Detailed sensor readings, power limits and thermal diagnostics.</p></div><button class="secondary-action" type="button" (click)="resetPeaks()">Reset peaks</button></header>
+                <app-monitor-strip [metrics]="monitorMetrics" [peakFast]="peakFastPpt" [peakSlow]="peakSlowPpt" [peakTemp]="peakTemp" [dgpuBrand]="dgpuBrand" [compactMode]="false" [isSticky]="false" (reset)="resetPeaks()"></app-monitor-strip>
+                <section class="overview-section diagnostics-section"><div class="section-heading"><div><h2>Hardware diagnostics</h2><p>Reported limits and firmware information.</p></div></div><app-diagnostics-panel [data]="cpuLimits"></app-diagnostics-panel></section>
+              </ng-container>
+              <ng-container *ngIf="activePage === 'fancurve'"><header class="page-heading"><div><p class="eyebrow">THERMAL MANAGEMENT</p><h1>Cooling</h1><p class="page-subtitle">Configure automatic fan behavior and custom fan curves.</p></div></header><app-fan-curve-panel [supported]="smartFanSupported" (showToast)="showToast($event.message, $event.type)" (unsavedChanges)="fanCurveDirty = $event"></app-fan-curve-panel></ng-container>
+              <ng-container *ngIf="activePage === 'stress'"><header class="page-heading"><div><p class="eyebrow">STABILITY & THERMALS</p><h1>Stress Test</h1><p class="page-subtitle">Test CPU behavior while monitoring thermal safety.</p></div></header><app-stress-panel [stressActive]="stressActive" [statusKnown]="stressStatusKnown" [statusError]="stressStatusError" [supported]="stressTestingSupported" [stressDuration]="stressDuration" [stressTotal]="stressTotal" [stressSelectedDuration]="stressSelectedDuration" [stressSelectedIntensity]="stressSelectedIntensity" (selectDuration)="stressSelectedDuration = $event; stressTotal = $event" (selectIntensity)="stressSelectedIntensity = $event" (toggleStress)="toggleStressTest()"></app-stress-panel></ng-container>
+              <ng-container *ngIf="activePage === 'settings'"><header class="page-heading"><div><p class="eyebrow">PREFERENCES</p><h1>Settings</h1><p class="page-subtitle">Application behavior, startup and system integration.</p></div></header><app-settings-panel (showToast)="showToast($event.message, $event.type)"></app-settings-panel></ng-container>
+              <ng-container *ngIf="activePage === 'about'"><app-about-panel (showToast)="showToast($event.message, $event.type)"></app-about-panel></ng-container>
+            </div>
+          </main>
+        </div>
+        <div class="toaster" aria-live="polite" aria-atomic="true"><div *ngFor="let toast of toasts" class="toast" [class.toast--success]="toast.type === 'success'" [class.toast--error]="toast.type === 'error'" [class.toast--info]="toast.type === 'info'"><span class="toast-indicator"></span><span>{{ toast.message }}</span></div></div>
       </div>
     </ng-template>
   `,
   styles: [`
-    /* ─── RESET ─── */
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    button { font-family: inherit; cursor: pointer; }
-
-    /* ─── ROOT SHELL: top bar + main container underneath ─── */
-    .app-shell {
-      display: flex;
-      flex-direction: column;
-      height: 100vh;
-      overflow: hidden;
-      background: #0f0f0f;
-      color: #e0e0e0;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      font-size: 13px;
-    }
-
-    /* ─── MAIN CONTAINER: left rail + main frame body ─── */
-    .main-container {
-      display: flex;
-      flex-direction: row;
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      position: relative;
-      background: #0d0d0d;
-    }
-
-    /* ─── MAIN INNER FRAME PANEL ─── */
-    .main-frame-body {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      background: #111111;
-      border-top: 1px solid #222;
-      border-left: 1px solid #222;
-      border-top-left-radius: 14px;
-      overflow: hidden;
-      position: relative;
-      transition: all 150ms ease;
-    }
-    .main-frame-body--blended {
-      border-top: none !important;
-      border-left: none !important;
-      border-top-left-radius: 0 !important;
-      background: #0d0d0d !important;
-    }
-
-    /* ─── VIEWPORT ─── */
-    .viewport {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      padding: 8px 59px 16px 16px;
-    }
-    .viewport::-webkit-scrollbar { width: 4px; }
-    .viewport::-webkit-scrollbar-track { background: transparent; }
-    .viewport::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 9999px; }
-
-    /* ─── QUICK PAGE LAYOUT ─── */
-    .page-quick { display: flex; gap: 16px; align-items: stretch; }
-    app-fan-control { flex: 1; display: flex; flex-direction: column; }
-
-    /* ─── RIGHT COLUMN ─── */
-    .right-col { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .right-col app-cpu-power-panel { flex: 1; display: flex; flex-direction: column; }
-
-    /* ─── TOASTER ─── */
-    .toaster {
-      position: fixed; bottom: 36px; left: 50%;
-      transform: translateX(-50%);
-      z-index: 1000; display: flex; flex-direction: column;
-      gap: 8px; align-items: center; pointer-events: none;
-    }
-    @keyframes toast-in {
-      from { opacity:0; transform: translateY(10px) scale(0.96); }
-      to   { opacity:1; transform: translateY(0) scale(1); }
-    }
-    .toast {
-      pointer-events: auto;
-      display: flex; align-items: center; gap: 10px;
-      background: rgba(22,22,24,0.94);
-      border: 1px solid rgba(255,255,255,0.07);
-      backdrop-filter: blur(16px);
-      padding: 7px 18px; border-radius: 9999px;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
-      animation: toast-in 0.3s cubic-bezier(0.34,1.56,0.64,1);
-      white-space: nowrap;
-    }
-    .toast-icon {
-      font-size: 11px; font-weight: 700;
-      width: 16px; height: 16px; border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-    }
-    .toast-msg { font-size: 12px; font-weight: 500; color: #e0e0e0; }
-    .toast--success .toast-icon { background: rgba(34,197,94,0.15); color: #22c55e; }
-    .toast--error   .toast-icon { background: rgba(239,68,68,0.15);  color: #ef4444; }
-    .toast--info    .toast-icon { background: rgba(59,130,246,0.15); color: #3b82f6; }
-
-    @media (max-width: 750px) {
-      .page-quick {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .viewport {
-        padding: 8px 16px 16px 16px;
-      }
-    }
-  `]
-})
+    :host{display:block;width:100%;height:100%;min-height:0}
+    .app-shell{display:flex;flex-direction:column;width:100%;height:100vh;min-height:0;overflow:hidden;background:var(--ntk-color-canvas);color:var(--ntk-color-text-primary);font-family:var(--ntk-font-sans);font-size:var(--ntk-text-sm)}
+    .power-transition-warning{padding:10px 16px;border-bottom:1px solid var(--ntk-color-warning);background:var(--ntk-color-warning-soft);color:var(--ntk-color-text-primary);font-size:var(--ntk-text-xs);line-height:1.5}
+    .main-container{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
+    .main-frame-body{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:var(--ntk-color-canvas)}
+    .viewport{flex:1;min-height:0;min-width:0;overflow:auto;padding:var(--ntk-space-8);scrollbar-gutter:stable;container-type:inline-size;container-name:app-viewport}
+    .page-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--ntk-space-4);margin:0 auto var(--ntk-space-8);max-width:1500px}
+    .eyebrow{margin:0 0 var(--ntk-space-2);color:var(--ntk-color-accent-hover);font-size:10px;font-weight:700;letter-spacing:.14em}
+    .page-heading h1{margin:0;color:var(--ntk-color-text-primary);font-size:clamp(24px,3vw,32px);font-weight:650;letter-spacing:-.04em;line-height:1.15}
+    .page-subtitle{margin:var(--ntk-space-2) 0 0;color:var(--ntk-color-text-secondary);font-size:var(--ntk-text-sm);line-height:1.5}
+    .page-heading-status{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--ntk-color-border);border-radius:var(--ntk-radius-pill);background:var(--ntk-color-surface);color:var(--ntk-color-text-secondary);font-size:var(--ntk-text-xs);white-space:nowrap}
+    .status-dot{width:7px;height:7px;border-radius:50%;background:var(--ntk-color-success);box-shadow:0 0 10px rgb(34 197 94 / 40%)}
+    .page-heading-status.is-running .status-dot{background:var(--ntk-color-warning);box-shadow:0 0 10px rgb(245 158 11 / 40%)}
+    .overview-section{max-width:1500px;margin:0 auto var(--ntk-space-8);min-width:0}
+    .section-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--ntk-space-4);margin-bottom:var(--ntk-space-3)}
+    .section-heading h2{margin:0;color:var(--ntk-color-text-primary);font-size:var(--ntk-text-base);font-weight:600}
+    .section-heading p{margin:4px 0 0;color:var(--ntk-color-text-muted);font-size:var(--ntk-text-xs)}
+    .text-action,.secondary-action{border:1px solid var(--ntk-color-border-strong);border-radius:var(--ntk-radius-md);background:var(--ntk-color-surface);color:var(--ntk-color-text-secondary);padding:8px 11px;font-size:var(--ntk-text-xs);font-weight:600;cursor:pointer}
+    .text-action{border-color:transparent;background:transparent;color:var(--ntk-color-accent-hover)}
+    .text-action:hover{color:var(--ntk-color-text-primary);background:var(--ntk-color-accent-soft)}
+    .secondary-action:hover{color:var(--ntk-color-text-primary);border-color:var(--ntk-color-accent)}
+    .overview-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,.85fr);gap:var(--ntk-space-4);align-items:stretch}
+    .overview-controls>*{min-width:0}
+    .diagnostics-section{margin-top:var(--ntk-space-8)}
+    .toaster{position:fixed;z-index:var(--ntk-z-toast);right:var(--ntk-space-5);bottom:var(--ntk-space-5);display:flex;flex-direction:column;align-items:flex-end;gap:var(--ntk-space-2);pointer-events:none}
+    .toast{display:flex;align-items:center;gap:10px;max-width:min(440px,calc(100vw - 32px));padding:11px 14px;border:1px solid var(--ntk-color-border-strong);border-radius:var(--ntk-radius-md);background:var(--ntk-color-surface-raised);color:var(--ntk-color-text-primary);box-shadow:var(--ntk-shadow-raised);font-size:var(--ntk-text-xs)}
+    .toast-indicator{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:var(--ntk-color-info)}
+    .toast--success .toast-indicator{background:var(--ntk-color-success)}.toast--error .toast-indicator{background:var(--ntk-color-danger)}
+    @container app-viewport (max-width:850px){.overview-controls{grid-template-columns:minmax(0,1fr)}}
+    @container app-viewport (max-width:640px){.page-heading{align-items:flex-start;flex-direction:column}.section-heading{align-items:flex-start;flex-direction:column}.page-heading-status{max-width:100%;white-space:normal}}
+    @media(max-width:720px){.viewport{padding:var(--ntk-space-4)}.page-heading{align-items:flex-start;flex-direction:column;margin-bottom:var(--ntk-space-6)}.section-heading{align-items:flex-start;flex-direction:column}.overview-section{margin-bottom:var(--ntk-space-6)}}
+  `],})
 export class AppComponent implements OnInit, OnDestroy {
   private ryzenService = inject(RyzenService);
   private fanCurveService = inject(FanCurveService);
@@ -327,7 +132,7 @@ export class AppComponent implements OnInit, OnDestroy {
   systemInfo: { manufacturer: string; model: string; isHp: boolean } | null = null;
 
   // Navigation
-  activePage: 'quick' | 'stress' | 'settings' | 'fancurve' | 'about' = 'quick';
+  activePage: 'quick' | 'stress' | 'settings' | 'fancurve' | 'monitoring' | 'about' = 'quick';
   fanCurveDirty = false;
   isWidget = false;
   profilesOpen = true;
@@ -342,6 +147,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   // Profile
   profileName = '';
+  profileAppliedThisSession = false;
+
+  cpuTuningSupported: boolean = false;
+  smartFanSupported: boolean = false;
+  stressTestingSupported: boolean = false;
 
   // CPU state
   cpuTdp = 35;
@@ -358,6 +168,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
   // Stress state
   stressActive = false;
+  stressStatusKnown = false;
+  stressStatusError = '';
+  private stressStatusErrorNotified = false;
   stressDuration = 0;
   stressTotal = 60;
   stressSelectedDuration = 60;
@@ -396,6 +209,7 @@ export class AppComponent implements OnInit, OnDestroy {
       tempLimit:    limits?.tctl_limit ?? 0,
       stapm:        limits?.stapm_value ?? 0,
       stapmLimit:   limits?.stapm_limit ?? 0,
+      stapmBiosControlled: limits?.stapm_bios_controlled ?? false,
       stapmTime:    limits?.stapm_time ?? 0,
       apuSkin:      limits?.apu_skin_value ?? 0,
       apuSkinLimit: limits?.apu_skin_limit ?? 0,
@@ -406,6 +220,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   get statusPillText(): string {
+    if (!this.profileAppliedThisSession) return 'Firmware controlled · no tuning applied';
     const label = this.cpuMode === 'bed' ? 'Bed Mode' : this.cpuMode.toUpperCase();
     const temp = this.cpuLimits?.tctl_value ? `${Math.round(this.cpuLimits.tctl_value)}°C` : '--°C';
     return `${label} · ${this.cpuTdp}W · ${temp}`;
@@ -413,9 +228,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   get activeProfileLabel(): string {
     const p = this.profiles.find(item => item.name === this.profileName);
-    if (p) return p.label;
-    if (this.profileName === 'custom') return 'Custom';
-    return 'Manual';
+    const label = p?.label || (this.profileName === 'custom' ? 'Custom' : 'Manual');
+    return this.profileAppliedThisSession ? label : `Saved: ${label}`;
   }
 
   get stressPercent(): number {
@@ -441,7 +255,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   // ── Helpers ──
 
-  changePage(page: 'quick' | 'stress' | 'settings' | 'fancurve' | 'about') {
+  changePage(page: 'quick' | 'stress' | 'settings' | 'fancurve' | 'monitoring' | 'about') {
     this.activePage = page;
     this.fanCurveDirty = false;
   }
@@ -613,7 +427,8 @@ export class AppComponent implements OnInit, OnDestroy {
         this.cpuTdp = config.customTdp ?? 35;
         this.cpuTempLimit = config.customTempLimit ?? 80;
         this.fanLevel = config.fanLevel ?? 30;
-        this.fanEnabled = config.fanEnabled ?? false;
+        // Startup is monitor-first: saved fan preferences are not applied to hardware.
+        this.fanEnabled = false;
         
         // Find if this is a standard profile to align the cpuMode
         const p = this.profiles.find(item => item.name === this.profileName);
@@ -705,6 +520,9 @@ export class AppComponent implements OnInit, OnDestroy {
   async pollCpuStatus() {
     const res = await this.ryzenService.getStatus();
     if (res.success && res.data) {
+      this.cpuTuningSupported = res.data.power_tuning_supported === true;
+      this.smartFanSupported = res.data.cpu_temperature_available === true;
+      this.stressTestingSupported = res.data.cpu_temperature_available === true;
       this.cpuLimits = res.data;
       this.cpuErrorMsg = '';
       if (this.cpuLimits.smart_fan_enabled && this.cpuLimits.smart_fan_active_level !== undefined) {
@@ -735,14 +553,21 @@ export class AppComponent implements OnInit, OnDestroy {
         this.cpuTempLimit = Math.round(this.cpuLimits.tctl_limit);
       }
     } else {
+      this.cpuTuningSupported = false;
+      this.smartFanSupported = false;
+      this.stressTestingSupported = false;
       this.cpuLimits = null;
-      this.cpuErrorMsg = res.message || 'RyzenAdj requires Administrator privileges.';
+      this.cpuErrorMsg = res.message || 'Install the official signed PawnIO driver to enable CPU telemetry.';
     }
   }
 
   // ── CPU mode ──
 
   async applyCpuMode(mode: 'performance' | 'balanced' | 'silent' | 'bed') {
+    if (!this.cpuTuningSupported) {
+      this.showToast('CPU power tuning is unavailable until a supported signed PawnIO backend is detected.', 'error');
+      return;
+    }
     const label = mode === 'bed' ? 'Bed Mode' : mode.toUpperCase();
     this.showToast(`Calibrating for ${label}...`, 'info');
 
@@ -754,6 +579,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const res = await this.ryzenService.setMode(mode);
     if (res.success) {
       await new Promise(resolve => setTimeout(resolve, 600));
+      this.profileAppliedThisSession = true;
       this.showToast(`CPU Mode → ${label}`, 'success');
       this.pollCpuStatus();
       await this.saveActiveProfileConfig();
@@ -762,22 +588,40 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  async applyCustomTdp() {
-    this.showToast('Adjusting thermal limits...', 'info');
+  private async applyCpuLimits(powerLimit: number, temperatureLimit: number, description: string): Promise<boolean> {
+    if (!this.cpuTuningSupported) {
+      this.profileAppliedThisSession = false;
+      this.showToast('CPU power tuning is unavailable until a supported signed PawnIO backend is detected.', 'error');
+      return false;
+    }
 
+    this.showToast('Applying CPU limits and verifying hardware readback...', 'info');
+    const result = await this.ryzenService.setTdp(powerLimit, temperatureLimit);
+    this.profileAppliedThisSession = result.success;
+
+    if (!result.success) {
+      this.showToast(result.message || `Failed to apply ${description}.`, 'error');
+      return false;
+    }
+
+    this.pollCpuStatus();
+    this.showToast(result.message || `${description} applied and verified.`, 'success');
+    return true;
+  }
+
+  async applyCustomTdp() {
     this.cpuMode = 'custom';
-    if (this.cpuTdp < 8)  this.cpuTdp = 8;
-    if (this.cpuTdp > 55) this.cpuTdp = 55;
-    if (this.cpuTempLimit < 50) this.cpuTempLimit = 50;
-    if (this.cpuTempLimit > 95) this.cpuTempLimit = 95;
-    const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit);
-    if (res.success) {
-      await new Promise(resolve => setTimeout(resolve, 600));
-      this.showToast(`Limits set: TDP ${this.cpuTdp}W · Temp ${this.cpuTempLimit}°C`, 'success');
-      this.pollCpuStatus();
-      await this.saveActiveProfileConfig();
-    } else {
-      this.showToast(res.message || 'Failed to set limits.', 'error');
+    this.cpuTdp = Math.min(55, Math.max(8, this.cpuTdp));
+    this.cpuTempLimit = Math.min(95, Math.max(50, this.cpuTempLimit));
+
+    const applied = await this.applyCpuLimits(this.cpuTdp, this.cpuTempLimit, 'Custom CPU limits');
+    if (applied) {
+      try {
+        await this.saveActiveProfileConfig();
+      } catch (error) {
+        console.error('[CPU] Hardware limits applied, but profile persistence failed:', error);
+        this.showToast('CPU limits were applied, but the selected profile could not be saved.', 'error');
+      }
     }
   }
 
@@ -797,24 +641,31 @@ export class AppComponent implements OnInit, OnDestroy {
     return Math.round((this.getRpm(level) / 5700) * 100);
   }
 
-  async applyFan() {
-    this.showToast(this.fanEnabled ? 'Calibrating fan velocity...' : 'Reverting fan to system control...', 'info');
+  async applyFan(targetEnabled: boolean = this.fanEnabled, targetLevel: number = this.fanLevel): Promise<boolean> {
+    this.showToast(targetEnabled ? 'Calibrating fan velocity...' : 'Reverting fan to system control...', 'info');
 
-    let level: string;
-    if (this.fanEnabled) {
-      const padded = String(this.fanLevel).padStart(2, '0');
-      level = `${padded}:${padded}`;
-    } else {
-      level = '0:0';
-    }
+    const padded = String(targetEnabled ? targetLevel : 0).padStart(2, '0');
+    const level = `${padded}:${padded}`;
     try {
       const res = await invoke<string>('set_fan_mode', { mode: level });
       console.log(`[Fan] ${res}`);
+
+      // Commit UI state only after the backend confirms the hardware command.
+      this.fanEnabled = targetEnabled;
+      if (targetEnabled) this.fanLevel = targetLevel;
       await new Promise(resolve => setTimeout(resolve, 600));
-      this.showToast(this.fanEnabled ? `Fan → ${this.getRpm(this.fanLevel)} RPM` : 'Fan → Auto', 'success');
-      await this.saveActiveProfileConfig();
+      this.showToast(targetEnabled ? `Fan → ${this.getRpm(targetLevel)} RPM` : 'Fan → Auto', 'success');
+
+      try {
+        await this.saveActiveProfileConfig();
+      } catch (error) {
+        console.error('[Fan] Hardware change succeeded, but profile persistence failed:', error);
+        this.showToast('Fan changed, but the active profile could not be saved.', 'error');
+      }
+      return true;
     } catch (err) {
       this.showToast(`Failed to set fan: ${err}`, 'error');
+      return false;
     }
   }
 
@@ -826,18 +677,39 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async setFanMode(mode: 'hp-auto' | 'smart-auto' | 'manual') {
-    if (mode === 'hp-auto') {
-      this.fanEnabled = false;
+    if (mode === 'smart-auto' && !this.smartFanSupported) {
+      this.showToast('Smart Auto requires live CPU temperature telemetry from the signed PawnIO backend.', 'error');
+      return;
+    }
+    const previousSmartFanEnabled = this.fanCurveService.config.enabled;
+
+    if (mode === 'smart-auto') {
+      try {
+        await this.fanCurveService.setEnabled(true);
+        this.fanEnabled = true;
+        await this.saveActiveProfileConfig();
+      } catch (error) {
+        this.showToast(`Failed to enable smart fan control: ${error}`, 'error');
+      }
+      return;
+    }
+
+    try {
+      // Disable the curve before issuing a manual/BIOS-auto command.
       await this.fanCurveService.setEnabled(false);
-      await this.applyFan();
-    } else if (mode === 'smart-auto') {
-      this.fanEnabled = true;
-      await this.fanCurveService.setEnabled(true);
-      await this.saveActiveProfileConfig();
-    } else if (mode === 'manual') {
-      this.fanEnabled = true;
-      await this.fanCurveService.setEnabled(false);
-      await this.applyFan();
+      const targetEnabled = mode === 'manual';
+      const applied = await this.applyFan(targetEnabled, this.fanLevel);
+      if (!applied) {
+        // Restore the previous control mode if the hardware command failed.
+        await this.fanCurveService.setEnabled(previousSmartFanEnabled);
+      }
+    } catch (error) {
+      try {
+        await this.fanCurveService.setEnabled(previousSmartFanEnabled);
+      } catch (restoreError) {
+        console.error('[Fan] Failed to restore previous smart fan configuration:', restoreError);
+      }
+      this.showToast(`Failed to change fan mode: ${error}`, 'error');
     }
   }
 
@@ -861,13 +733,36 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async applyProfile() {
-    if (!this.profileName) { this.showToast('Please select a profile first.', 'error'); return; }
+    const profile = this.profiles.find(item => item.name === this.profileName);
+    if (!profile) {
+      this.showToast('Please select a valid profile first.', 'error');
+      return;
+    }
+
+    const temperatureLimit = profile.tempLimit ?? (
+      profile.name === 'performance' || profile.name === 'extreme' ? 90 :
+      profile.name === 'table' || profile.name === 'laptop' ? 80 : 70
+    );
+    this.cpuTdp = profile.powerLimit;
+    this.cpuTempLimit = temperatureLimit;
+    this.cpuMode = (profile.isCustom ? 'custom' : profile.name) as any;
+
+    const applied = await this.applyCpuLimits(profile.powerLimit, temperatureLimit, `Profile '${profile.label}'`);
+    if (!applied) return;
+
+    if (this.fanEnabled) {
+      const fanApplied = await this.applyFan();
+      if (!fanApplied) {
+        this.showToast('CPU profile was applied and verified, but its fan setting failed.', 'error');
+        return;
+      }
+    }
+
     try {
-      const res = await invoke<string>('run_profile', { profile: this.profileName.toLowerCase() });
-      console.log(`[Profile] ${res}`);
-      this.showToast(`Profile '${this.profileName}' applied`, 'success');
-    } catch (err) {
-      this.showToast(`Failed to apply profile: ${err}`, 'error');
+      await this.saveActiveProfileConfig();
+    } catch (error) {
+      console.error('[Profile] Applied profile could not be persisted:', error);
+      this.showToast('CPU profile was applied, but the selected profile could not be saved.', 'error');
     }
   }
 
@@ -996,6 +891,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (profileName === 'custom') {
       this.profileName = 'custom';
       this.cpuMode = 'custom';
+      this.profileAppliedThisSession = false;
       this.showToast('Custom TDP ready — adjust and apply.', 'info');
       await this.saveActiveProfileConfig();
       return;
@@ -1021,53 +917,113 @@ export class AppComponent implements OnInit, OnDestroy {
       
       this.cpuMode = (p.isCustom ? 'custom' : p.name) as any;
       
-      const res = await this.ryzenService.setTdp(this.cpuTdp, this.cpuTempLimit);
-      if (res.success) {
-        this.showToast(`Profile '${p.label}' applied (TDP: ${this.cpuTdp}W, Temp: ${this.cpuTempLimit}°C)`, 'success');
-      } else {
-        this.showToast(res.message || 'Failed to apply profile TDP.', 'error');
+      const applied = await this.applyCpuLimits(this.cpuTdp, this.cpuTempLimit, `Profile '${p.label}'`);
+
+      if (applied && this.fanEnabled) {
+        const fanApplied = await this.applyFan();
+        if (!fanApplied) {
+          this.showToast('CPU profile was applied and verified, but its fan setting failed.', 'error');
+        }
       }
 
-      if (this.fanEnabled) {
-        await this.applyFan();
-      } else {
+      try {
         await this.saveActiveProfileConfig();
+      } catch (error) {
+        console.error('[Profile] Selected profile could not be persisted:', error);
+        this.showToast('Profile selection could not be saved.', 'error');
       }
     }
   }
 
   // ── Stress ──
 
+  private startStressStatusTimer() {
+    if (this.stressTimerInterval) clearInterval(this.stressTimerInterval);
+    this.stressTimerInterval = setInterval(async () => {
+      try {
+        const active = await this.ryzenService.getStressStatus();
+        this.stressStatusKnown = true;
+        this.stressStatusError = '';
+        this.stressStatusErrorNotified = false;
+        this.stressActive = active;
+
+        if (active) {
+          this.stressDuration++;
+        } else if (this.stressTimerInterval) {
+          clearInterval(this.stressTimerInterval);
+          this.stressTimerInterval = null;
+          this.showToast('Stress test finished or was stopped by thermal safety.', 'info');
+        }
+      } catch (error) {
+        this.stressStatusKnown = false;
+        this.stressStatusError = String(error);
+        if (!this.stressStatusErrorNotified) {
+          this.showToast(`Unable to confirm stress-test status. The Stop control remains available: ${String(error)}`, 'error');
+          this.stressStatusErrorNotified = true;
+        }
+        // Preserve the last known active state and keep polling; a query failure
+        // is not evidence that the backend stopped the workload.
+      }
+    }, 1000);
+  }
+
   async checkStressStatus() {
-    const active = await this.ryzenService.getStressStatus();
-    this.stressActive = active;
-    if (active && !this.stressTimerInterval) {
-      this.stressDuration = 0;
-      this.stressTimerInterval = setInterval(() => {
-        this.stressDuration++;
-        if (this.stressDuration >= this.stressTotal) this.toggleStressTest();
-      }, 1000);
+    try {
+      const active = await this.ryzenService.getStressStatus();
+      this.stressStatusKnown = true;
+      this.stressStatusError = '';
+      this.stressStatusErrorNotified = false;
+      this.stressActive = active;
+      if (active && !this.stressTimerInterval) {
+        this.stressDuration = 0;
+        this.startStressStatusTimer();
+      }
+    } catch (error) {
+      this.stressStatusKnown = false;
+      this.stressStatusError = String(error);
+      console.error('[Stress Test] Initial status is unknown:', error);
+      this.showToast(`Unable to query stress-test status: ${String(error)}`, 'error');
     }
   }
 
   async toggleStressTest() {
-    if (this.stressActive) {
-      const active = await this.ryzenService.stopCpuStress();
-      this.stressActive = active;
-      if (this.stressTimerInterval) { clearInterval(this.stressTimerInterval); this.stressTimerInterval = null; }
-      this.showToast('Stress test terminated.', 'info');
+    if (this.stressStatusKnown && !this.stressTestingSupported && !this.stressActive) {
+      this.showToast('CPU stress testing requires live CPU temperature telemetry from the signed PawnIO backend.', 'error');
+      return;
+    }
+
+    if (this.stressActive || !this.stressStatusKnown) {
+      try {
+        await this.ryzenService.stopCpuStress();
+        this.stressActive = false;
+        this.stressStatusKnown = true;
+        this.stressStatusError = '';
+        this.stressStatusErrorNotified = false;
+        if (this.stressTimerInterval) { clearInterval(this.stressTimerInterval); this.stressTimerInterval = null; }
+        this.showToast('Stress test stopped.', 'info');
+      } catch (error) {
+        this.stressStatusKnown = false;
+        this.stressStatusError = String(error);
+        this.showToast(`Failed to stop stress test: ${String(error)}. Its status is unknown; retry Stop.`, 'error');
+      }
     } else {
-      const active = await this.ryzenService.startCpuStress();
-      this.stressActive = active;
-      if (active) {
-        this.stressDuration = 0;
-        this.stressTimerInterval = setInterval(() => {
-          this.stressDuration++;
-          if (this.stressDuration >= this.stressTotal) this.toggleStressTest();
-        }, 1000);
-        this.showToast(`Stress test started — ${this.stressTotal}s at ${this.stressSelectedIntensity}`, 'success');
-      } else {
-        this.showToast('Failed to start stress test.', 'error');
+      try {
+        const active = await this.ryzenService.startCpuStress(this.stressSelectedDuration, this.stressSelectedIntensity);
+        this.stressActive = active;
+        this.stressStatusKnown = true;
+        this.stressStatusError = '';
+        this.stressStatusErrorNotified = false;
+        if (active) {
+          this.stressDuration = 0;
+          this.startStressStatusTimer();
+          this.showToast(`Stress test started — ${this.stressTotal}s at ${this.stressSelectedIntensity}`, 'success');
+        } else {
+          this.showToast('The backend did not start the stress test.', 'error');
+        }
+      } catch (error) {
+        this.stressStatusKnown = false;
+        this.stressStatusError = String(error);
+        this.showToast(`Failed to start stress test: ${String(error)}`, 'error');
       }
     }
   }

@@ -47,7 +47,7 @@ export interface AppSettings {
               <span class="setting-desc">Hide the main window in the system tray instead of closing or minimizing to the taskbar.</span>
             </div>
             <label class="switch-container">
-              <input type="checkbox" [(ngModel)]="settings.minimizeToTray" (change)="saveSettings()">
+              <input type="checkbox" [(ngModel)]="settings.minimizeToTray" (change)="onSettingsChanged()">
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -180,7 +180,7 @@ export interface AppSettings {
               <span class="setting-desc">Show circular gauges for core CPU temp, chassis skin temp, and limits.</span>
             </div>
             <label class="switch-container">
-              <input type="checkbox" [(ngModel)]="settings.widget.showTemp" (change)="saveSettings(); updateWidgetLayout()">
+              <input type="checkbox" [(ngModel)]="settings.widget.showTemp" (change)="onWidgetSettingsChanged()">
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -191,7 +191,7 @@ export interface AppSettings {
               <span class="setting-desc">Show real-time wattage draw and 1, 2, 3, 4 points (12W to 45W).</span>
             </div>
             <label class="switch-container">
-              <input type="checkbox" [(ngModel)]="settings.widget.showTdp" (change)="saveSettings(); updateWidgetLayout()">
+              <input type="checkbox" [(ngModel)]="settings.widget.showTdp" (change)="onWidgetSettingsChanged()">
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -202,7 +202,7 @@ export interface AppSettings {
               <span class="setting-desc">Show RPM speed and 1, 2, 3, 4 points (Auto to L3 cooling).</span>
             </div>
             <label class="switch-container">
-              <input type="checkbox" [(ngModel)]="settings.widget.showFan" (change)="saveSettings(); updateWidgetLayout()">
+              <input type="checkbox" [(ngModel)]="settings.widget.showFan" (change)="onWidgetSettingsChanged()">
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -213,7 +213,7 @@ export interface AppSettings {
               <span class="setting-desc">Show quick-action shortcut pills for all your pinned custom presets.</span>
             </div>
             <label class="switch-container">
-              <input type="checkbox" [(ngModel)]="settings.widget.showProfiles" (change)="saveSettings(); updateWidgetLayout()">
+              <input type="checkbox" [(ngModel)]="settings.widget.showProfiles" (change)="onWidgetSettingsChanged()">
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -521,6 +521,10 @@ export class SettingsPanelComponent implements OnInit {
   isWidgetRunning = false;
   lastExportTimeLabel = 'Never';
 
+  // Serialize read-merge-write operations so rapid setting changes cannot
+  // overwrite one another with stale configuration snapshots.
+  private settingsSaveQueue: Promise<void> = Promise.resolve();
+
   dropdownOpen = false;
   dropdownOptions: { value: AppSettings['logExportSchedule']; label: string }[] = [
     { value: 'disabled', label: 'Disabled' },
@@ -602,9 +606,10 @@ export class SettingsPanelComponent implements OnInit {
     }
   }
 
-  async saveSettings() {
-    try {
-      // Get the complete AppConfig structure from backend first, merge our settings panel updates, and save it
+  async saveSettings(): Promise<void> {
+    const saveOperation = this.settingsSaveQueue.then(async () => {
+      // Read the latest backend config at execution time, then merge only the
+      // settings owned by this panel to preserve unrelated application config.
       const currentConfig = await invoke<any>('get_app_config');
       const mergedConfig = {
         ...currentConfig,
@@ -621,19 +626,62 @@ export class SettingsPanelComponent implements OnInit {
         }
       };
       await invoke('save_app_config', { config: mergedConfig });
-    } catch (e) {
-      console.error('Failed to save settings to backend', e);
+    });
+
+    // Keep the queue usable after a failed save while still propagating this
+    // operation's rejection to its caller.
+    this.settingsSaveQueue = saveOperation.catch(() => undefined);
+    await saveOperation;
+  }
+
+  async onSettingsChanged(): Promise<void> {
+    try {
+      await this.saveSettings();
+    } catch (error) {
+      console.error('Failed to persist settings', error);
+      this.showToast.emit({ message: `Failed to save settings: ${error}`, type: 'error' });
     }
   }
 
-  async toggleAutostart() {
+  async onWidgetSettingsChanged(): Promise<void> {
     try {
-      await invoke('set_autostart', { enabled: this.settings.startOnStartup });
-      this.saveSettings();
-      this.showToast.emit({ message: this.settings.startOnStartup ? 'Autostart enabled!' : 'Autostart disabled!', type: 'success' });
-    } catch (e) {
-      this.showToast.emit({ message: 'Failed to update autostart: ' + e, type: 'error' });
-      this.settings.startOnStartup = !this.settings.startOnStartup;
+      await this.saveSettings();
+    } catch (error) {
+      console.error('Failed to persist widget settings', error);
+      this.showToast.emit({ message: `Failed to save widget settings: ${error}`, type: 'error' });
+      return;
+    }
+
+    try {
+      await this.updateWidgetLayout();
+    } catch (error) {
+      console.error('Widget settings were saved, but the running widget could not be refreshed', error);
+      this.showToast.emit({
+        message: 'Settings saved, but the widget could not be refreshed.',
+        type: 'error'
+      });
+    }
+  }
+
+  async toggleAutostart(): Promise<void> {
+    const requestedValue = this.settings.startOnStartup;
+    try {
+      await invoke('set_autostart', { enabled: requestedValue });
+      await this.saveSettings();
+      this.showToast.emit({
+        message: requestedValue ? 'Autostart enabled!' : 'Autostart disabled!',
+        type: 'success'
+      });
+    } catch (error) {
+      // Keep the UI and OS setting aligned if either operation fails.
+      this.settings.startOnStartup = !requestedValue;
+      try {
+        await invoke('set_autostart', { enabled: !requestedValue });
+        await this.saveSettings();
+      } catch (rollbackError) {
+        console.error('Failed to restore autostart settings', rollbackError);
+      }
+      this.showToast.emit({ message: 'Failed to update autostart: ' + error, type: 'error' });
     }
   }
 
@@ -660,27 +708,43 @@ export class SettingsPanelComponent implements OnInit {
     }
   }
 
-  onLogScheduleChange() {
-    this.saveSettings();
-    window.dispatchEvent(new Event('sync_log_schedule'));
-    this.showToast.emit({ message: 'Scheduled log export updated!', type: 'success' });
-  }
-
-  onCustomHoursChange() {
-    this.saveSettings();
-    window.dispatchEvent(new Event('sync_log_schedule'));
-    this.showToast.emit({ message: 'Schedule custom interval updated!', type: 'success' });
-  }
-
-  async toggleExportOnShutdown() {
+  async onLogScheduleChange(): Promise<void> {
     try {
-      this.saveSettings();
-      await invoke('set_export_on_shutdown', { enabled: this.settings.exportOnShutdown });
-      this.showToast.emit({ message: this.settings.exportOnShutdown ? 'Export on shutdown enabled!' : 'Export on shutdown disabled!', type: 'success' });
-    } catch (e) {
-      this.showToast.emit({ message: 'Failed to sync shutdown setting: ' + e, type: 'error' });
-      this.settings.exportOnShutdown = !this.settings.exportOnShutdown;
-      this.saveSettings();
+      await this.saveSettings();
+      window.dispatchEvent(new Event('sync_log_schedule'));
+      this.showToast.emit({ message: 'Scheduled log export updated!', type: 'success' });
+    } catch (error) {
+      this.showToast.emit({ message: 'Failed to save log export schedule: ' + error, type: 'error' });
+    }
+  }
+
+  async onCustomHoursChange(): Promise<void> {
+    try {
+      await this.saveSettings();
+      window.dispatchEvent(new Event('sync_log_schedule'));
+      this.showToast.emit({ message: 'Schedule custom interval updated!', type: 'success' });
+    } catch (error) {
+      this.showToast.emit({ message: 'Failed to save custom export interval: ' + error, type: 'error' });
+    }
+  }
+
+  async toggleExportOnShutdown(): Promise<void> {
+    const requestedValue = this.settings.exportOnShutdown;
+    try {
+      await this.saveSettings();
+      await invoke('set_export_on_shutdown', { enabled: requestedValue });
+      this.showToast.emit({
+        message: requestedValue ? 'Export on shutdown enabled!' : 'Export on shutdown disabled!',
+        type: 'success'
+      });
+    } catch (error) {
+      this.settings.exportOnShutdown = !requestedValue;
+      try {
+        await this.saveSettings();
+      } catch (rollbackError) {
+        console.error('Failed to persist shutdown setting rollback', rollbackError);
+      }
+      this.showToast.emit({ message: 'Failed to sync shutdown setting: ' + error, type: 'error' });
     }
   }
 
@@ -753,6 +817,7 @@ export class SettingsPanelComponent implements OnInit {
       }
     } catch (e) {
       console.error('Failed to notify widget layout change', e);
+      throw e;
     }
   }
 }

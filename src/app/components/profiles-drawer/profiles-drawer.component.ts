@@ -64,214 +64,28 @@ import { FormsModule } from '@angular/forms';
       </div>
     </div>
   `,
-  styles: [`
-    /* ─── PROFILES DRAWER ─── */
-    .profiles-drawer {
-      background: transparent;
-      border: none;
-      margin: 0 59px 0 16px;
-      flex-shrink: 0;
-      max-height: 0;
-      overflow: hidden;
-      opacity: 0;
-      transition: max-height 300ms cubic-bezier(0.4,0,0.2,1), opacity 200ms ease, margin 300ms cubic-bezier(0.4,0,0.2,1), padding 200ms ease;
-    }
-    .profiles-drawer--open {
-      max-height: 100px;
-      opacity: 1;
-      margin: 8px 59px 0 16px;
-      padding: 0;
-    }
-    .profiles-drawer--non-sticky {
-      margin-left: 0 !important;
-      margin-right: 0 !important;
-    }
-    .drawer-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px 8px;
-    }
-    .drawer-title { font-size: 13px; font-weight: 600; color: #fff; letter-spacing: 0.02em; }
-    /* Inline Custom Form inside Card */
-    .custom-form {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      width: 100%;
-    }
-    .custom-preset-input {
-      width: 100%;
-      background: #1e1e1e;
-      border: 1px solid #333;
-      border-radius: 6px;
-      color: #e0e0e0;
-      font-size: 12px;
-      padding: 4px 8px;
-      outline: none;
-      transition: border-color 150ms ease, box-shadow 150ms ease;
-    }
-    .custom-preset-input:focus {
-      border-color: #3b82f6;
-      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-    }
-    .custom-save-btn {
-      width: 100%;
-      background: #3b82f6;
-      border: none;
-      border-radius: 6px;
-      color: #ffffff;
-      font-size: 11.5px;
-      font-weight: 600;
-      padding: 4px 0;
-      cursor: pointer;
-      text-align: center;
-      transition: background 150ms ease, transform 100ms ease;
-    }
-    .custom-save-btn:hover {
-      background: #2563eb;
-    }
-    .custom-save-btn:active {
-      transform: scale(0.97);
-    }
-    .drawer-cards {
-      display: flex;
-      gap: 8px;
-      padding: 4px 0;
-      overflow-x: auto;
-    }
-    .drawer-cards::-webkit-scrollbar { display: none; }
-    .drawer-card {
-      flex-shrink: 0;
-      width: 160px;
-      background: #171717;
-      border: 1px solid #242424;
-      border-radius: 10px;
-      padding: 10px 12px;
-      cursor: pointer;
-      transition: background 150ms, border-color 150ms;
-    }
-    .drawer-card:hover { background: #1e1e1e; border-color: #333; }
-    .drawer-card--active {
-      background: #141e2a;
-      border-left: 2px solid #3b82f6;
-      border-top-color: #1a3a5a;
-      border-right-color: #1a3a5a;
-      border-bottom-color: #1a3a5a;
-      border-radius: 0 10px 10px 0;
-    }
-    .drawer-card--active .drawer-card-spec {
-      color: #a3cfff;
-    }
-    /* Profile header and name */
-    .drawer-card-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px;
-    }
-    .drawer-card-name { font-size: 13px; font-weight: 600; color: #ddd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .drawer-card-spec {
-      font-size: 11px;
-      color: #888;
-      text-transform: uppercase;
-      margin-top: 3px;
-      letter-spacing: 0.03em;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    
-    .drawer-card-actions {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
-    .pin-preset-btn {
-      background: transparent;
-      border: none;
-      color: #888;
-      font-size: 10px;
-      padding: 2px;
-      cursor: pointer;
-      border-radius: 4px;
-      transition: all 150ms ease;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      filter: grayscale(1) opacity(0.35);
-    }
-    .pin-preset-btn:hover {
-      filter: grayscale(0) opacity(1);
-      background: rgba(255, 255, 255, 0.05);
-    }
-    .pin-preset-btn--pinned {
-      filter: grayscale(0) opacity(1);
-    }
-
-    .delete-preset-btn {
-      background: transparent;
-      border: none;
-      color: #888;
-      font-size: 10px;
-      padding: 2px;
-      cursor: pointer;
-      border-radius: 4px;
-      transition: color 150ms, background 150ms;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .delete-preset-btn:hover {
-      color: #ef4444;
-      background: rgba(239, 68, 68, 0.15);
-    }
-
-    /* ─── SCROLLABLE PROFILE GUTTERS ─── */
-    .drawer-cards-wrapper {
-      position: relative;
-      width: 100%;
-    }
-    .scroll-btn {
-      position: absolute;
-      top: calc(50% - 6px); /* Align perfectly since drawer-cards has bottom padding */
-      transform: translateY(-50%);
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      background: rgba(23, 23, 23, 0.85);
-      border: 1px solid #242424;
-      color: #888;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      z-index: 10;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 200ms ease, background 150ms ease, border-color 150ms ease, transform 100ms ease;
-      backdrop-filter: blur(4px);
-    }
-    .drawer-cards-wrapper:hover .scroll-btn {
-      opacity: 1;
-      pointer-events: auto;
-    }
-    .scroll-btn:hover {
-      background: #1e1e1e;
-      border-color: #3b82f6;
-      color: #3b82f6;
-      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.15);
-    }
-    .scroll-btn:active {
-      transform: translateY(-50%) scale(0.9);
-    }
-    .scroll-btn--left {
-      left: 6px;
-    }
-    .scroll-btn--right {
-      right: 6px;
-    }
-  `]
+  styles: [`:host{display:block;width:100%;min-width:0}
+.profiles-drawer{width:100%;min-width:0;margin:0!important;padding:0!important;overflow:visible;opacity:1;max-height:none;background:transparent}
+.profiles-drawer--open{margin:0!important;padding:0!important}
+.drawer-cards-wrapper{position:relative;width:100%;min-width:0}
+.drawer-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));grid-auto-flow:row;gap:12px;width:100%;padding:2px 1px 8px;overflow:visible}
+.drawer-card{display:flex;min-width:0;min-height:92px;flex-direction:column;justify-content:space-between;gap:13px;padding:13px 14px;border:1px solid var(--ntk-color-border);border-radius:var(--ntk-radius-lg);background:var(--ntk-color-surface);cursor:pointer;transition:border-color var(--ntk-duration-fast),background var(--ntk-duration-fast),transform var(--ntk-duration-fast)}
+.drawer-card:hover{border-color:var(--ntk-color-border-strong);background:var(--ntk-color-surface-raised);transform:translateY(-1px)}
+.drawer-card--active{border-color:rgb(59 130 246 / 55%);background:var(--ntk-color-accent-soft);box-shadow:inset 0 0 0 1px rgb(59 130 246 / 10%)}
+.drawer-card-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.drawer-card-name{overflow:hidden;min-width:0;color:var(--ntk-color-text-primary);font-size:var(--ntk-text-sm);font-weight:650;text-overflow:ellipsis;white-space:nowrap}
+.drawer-card-spec{overflow:hidden;margin-top:auto;color:var(--ntk-color-text-muted);font-family:var(--ntk-font-mono);font-size:10px;font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
+.drawer-card--active .drawer-card-spec{color:var(--ntk-color-accent-hover)}
+.drawer-card-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.pin-preset-btn,.delete-preset-btn{display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ntk-color-text-muted);font-size:12px;cursor:pointer;filter:none}
+.pin-preset-btn:hover,.pin-preset-btn--pinned{border-color:var(--ntk-color-border);background:var(--ntk-color-surface-raised);color:var(--ntk-color-accent-hover)}
+.delete-preset-btn:hover{background:rgb(239 68 68 / 9%);color:var(--ntk-color-danger)}
+.custom-form{display:flex;flex-direction:column;gap:7px;width:100%;min-width:0}
+.custom-preset-input{width:100%;min-width:0;padding:7px 9px;border:1px solid var(--ntk-color-border-strong);border-radius:var(--ntk-radius-sm);background:var(--ntk-color-surface-inset);color:var(--ntk-color-text-primary);font-size:var(--ntk-text-xs)}
+.custom-preset-input:focus{border-color:var(--ntk-color-accent);outline:2px solid var(--ntk-color-accent-soft)}
+.custom-save-btn{min-height:28px;border:1px solid rgb(59 130 246 / 25%);border-radius:var(--ntk-radius-sm);background:var(--ntk-color-accent);color:white;font-size:var(--ntk-text-xs);font-weight:650;cursor:pointer}
+.scroll-btn{display:none}
+@media(max-width:460px){.drawer-cards{grid-template-columns:minmax(0,1fr)}.drawer-card{min-height:82px}}`]
 })
 export class ProfilesDrawerComponent {
   @Input() open: boolean = false;

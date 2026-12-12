@@ -1,4 +1,5 @@
-import { Component, Output, EventEmitter } from '@angular/core';
+import { Component, Output, EventEmitter, OnInit } from '@angular/core';
+import { getVersion } from '@tauri-apps/api/app';
 import { CommonModule } from '@angular/common';
 import { openUrl } from '@tauri-apps/plugin-opener';
 
@@ -12,12 +13,12 @@ import { openUrl } from '@tauri-apps/plugin-opener';
       <div class="about-hero-section">
         <div class="app-title-section">
           <h2 class="about-title">About NiyanTraK</h2>
-          <span class="app-version">v4.0.0-beta.1</span>
+          <span class="app-version">{{ appVersion }}</span>
         </div>
         <p class="about-subtitle">Premium Hardware Control Suite for HP Laptops</p>
         <p class="hero-desc">
           An advanced system utility built specifically for HP Victus, Pavilion, and Omen series laptops. 
-          It provides seamless, low-latency control over CPU power envelopes and cooling fan duty cycles.
+          Manual HP fan control and AMD CPU tuning use separate backends. CPU features require the official signed PawnIO driver and supported telemetry.
         </p>
       </div>
 
@@ -78,7 +79,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
             <div class="credit-item" (click)="openLink('https://github.com/FlyGoat/RyzenAdj')">
               <div class="credit-info">
                 <span class="credit-project">RyzenAdj</span>
-                <span class="credit-desc">Low-level AMD Ryzen APU/CPU power limit registers controller.</span>
+                <span class="credit-desc">Reference for AMD power-limit commands; its vulnerable WinRing0 Windows backend is not used.</span>
               </div>
               <div class="credit-link-btn">
                 <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14">
@@ -121,8 +122,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
             Safety Disclaimer
           </h3>
           <p class="warning-text">
-            This utility can override default BIOS fan limits and CPU thermal states. Setting values incorrectly 
-            may lead to thermal throttling or system instability. Use this utility responsibly. The developer assumes no 
+            Manual fan control can override default BIOS fan behavior. CPU power tuning and temperature-based automation require the signed PawnIO driver and supported live telemetry; dependent features remain disabled otherwise. Use fan controls responsibly. The developer assumes no 
             liability for hardware damage or data loss.
           </p>
         </section>
@@ -338,7 +338,16 @@ import { openUrl } from '@tauri-apps/plugin-opener';
     }
   `]
 })
-export class AboutPanelComponent {
+export class AboutPanelComponent implements OnInit {
+  appVersion = 'Version unavailable';
+
+  async ngOnInit(): Promise<void> {
+    try {
+      this.appVersion = `v${await getVersion()}`;
+    } catch (error) {
+      console.error('Failed to read application version:', error);
+    }
+  }
   @Output() showToast = new EventEmitter<{ message: string; type: 'success' | 'error' | 'info' }>();
 
   async openLink(url: string) {

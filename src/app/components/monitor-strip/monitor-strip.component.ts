@@ -39,20 +39,20 @@ export interface ShowLineConfig {
               <!-- Left: Wattage numbers column -->
               <div class="live-wattage-col">
                 <div class="live-watt-row" style="display: flex; align-items: baseline; gap: 4px;">
-                  <span class="live-watt-val" style="font-variant-numeric: tabular-nums;">{{ metrics.fastPpt | number:'1.0-0' }}W</span>
-                  <span class="live-watt-limit" style="font-size: 11px; color: #888;">/ {{ activeLimit }}W</span>
+                  <span class="live-watt-val" style="font-variant-numeric: tabular-nums;">{{ formatTelemetry(metrics.fastPpt, 'W') }}</span>
+                  <span class="live-watt-limit" style="font-size: 11px; color: #888;">/ {{ formatTelemetry(activeLimit, 'W') }}</span>
                 </div>
                 <div class="live-meta-row" style="display: flex; align-items: center; gap: 6px; margin-top: 1px;">
                   <span class="scheme-badge" [class]="'scheme-badge--' + activeScheme.replace(' ', '-').toLowerCase()" style="font-size: 8px; padding: 2px 5px; font-weight: 700; border-radius: 4px; border: 1px solid transparent; text-transform: uppercase; letter-spacing: 0.05em;">
                     ⚡ {{ activeScheme }}
                   </span>
                   <span class="monitor-peak" *ngIf="peakPower > 0" [style.color]="metricColor(peakPower, activeLimit)" style="margin-left: 0; font-size: 9px; font-weight: 600;">
-                    ↑ {{ peakPower }}W
+                    ↑ {{ peakPower | number:'1.0-1' }}W
                   </span>
                 </div>
-                <div class="monitor-constants-row" style="display: flex; gap: 8px; font-size: 9px; color: #555; margin-top: 2px; font-weight: 500;">
-                  <span>STAPM: {{ metrics.stapmTime.toFixed(0) }}s</span>
-                  <span>Slow: {{ metrics.slowTime.toFixed(0) }}s</span>
+                <div class="monitor-constants-row" style="display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 3px; font-size: 10px; color: #777; margin-top: 3px; font-weight: 500; white-space: nowrap;">
+                  <span>STAPM timer: {{ metrics.stapmTime | number:'1.0-0' }}s</span>
+                  <span>Slow timer: {{ metrics.slowTime | number:'1.0-0' }}s</span>
                 </div>
               </div>
 
@@ -85,6 +85,8 @@ export interface ShowLineConfig {
                     <!-- Area & Line Paths -->
                     <path *ngIf="showLine.fastPpt" [attr.d]="fastAreaPath" fill="url(#powerGrad)"></path>
                     <path *ngIf="showLine.fastPpt" [attr.d]="fastLinePath" stroke="#22c55e" stroke-width="1.5" fill="none" stroke-linecap="round"></path>
+                  <path *ngIf="showLine.slowPpt" [attr.d]="slowLinePath" stroke="#f59e0b" stroke-width="1.35" fill="none" stroke-linecap="round"></path>
+                  <path *ngIf="showLine.stapm" [attr.d]="stapmLinePath" stroke="#60a5fa" stroke-width="1.25" fill="none" stroke-linecap="round"></path>
                   </svg>
 
                   <!-- Left Tick Labels Overlay -->
@@ -104,17 +106,17 @@ export interface ShowLineConfig {
                 <div class="limit-grid-item-inline" [class.limit-grid-item-inline--active]="activeScheme === 'FAST PPT'" (click)="toggleLine('fastPpt')" title="Toggle limit line" [style.opacity]="showLine.fastPpt ? 1 : 0.65">
                   <span class="limit-dot dot-fast" [class.dot--hidden]="!showLine.fastPpt"></span>
                   <span class="limit-lbl">Fast:</span>
-                  <span class="limit-val-new">{{ metrics.fastPptLimit }}W</span>
+                  <span class="limit-val-new">{{ formatTelemetry(metrics.fastPptLimit, 'W') }}</span>
                 </div>
                 <div class="limit-grid-item-inline" [class.limit-grid-item-inline--active]="activeScheme === 'SLOW PPT'" (click)="toggleLine('slowPpt')" title="Toggle limit line" [style.opacity]="showLine.slowPpt ? 1 : 0.65">
                   <span class="limit-dot dot-slow" [class.dot--hidden]="!showLine.slowPpt"></span>
                   <span class="limit-lbl">Slow:</span>
-                  <span class="limit-val-new">{{ metrics.slowPptLimit }}W</span>
+                  <span class="limit-val-new">{{ formatTelemetry(metrics.slowPptLimit, 'W') }}</span>
                 </div>
                 <div class="limit-grid-item-inline" [class.limit-grid-item-inline--active]="activeScheme === 'STAPM'" (click)="toggleLine('stapm')" style="margin-bottom: 0;" title="Toggle limit line" [style.opacity]="showLine.stapm ? 1 : 0.65">
                   <span class="limit-dot dot-stapm" [class.dot--hidden]="!showLine.stapm"></span>
                   <span class="limit-lbl">STAPM:</span>
-                  <span class="limit-val-new">{{ metrics.stapmLimit }}W</span>
+                  <span class="limit-val-new">{{ formatTelemetry(metrics.stapmLimit, 'W') }}<span *ngIf="metrics.stapmBiosControlled" title="This limit is controlled by system firmware"> · BIOS</span></span>
                 </div>
               </div>
             </div>
@@ -144,14 +146,14 @@ export interface ShowLineConfig {
              <div class="telemetry-item" *ngIf="metrics.dgpuSkin > 0" (click)="toggleLine('dgpuSkin')" title="Toggle graph line" [style.opacity]="showLine.dgpuSkin ? 1 : 0.65">
                 <span class="limit-dot" style="background:#06b6d4; width:5px; height:5px;" [class.dot--hidden]="!showLine.dgpuSkin"></span>
                 <span class="lbl">dGPU:</span>
-                <span class="val">{{ metrics.dgpuSkin | number:'1.0-0' }}°C</span>
+                <span class="val">{{ formatTelemetry(metrics.dgpuSkin, '°C') }}</span>
               </div>
               <span class="telemetry-divider" *ngIf="metrics.dgpuSkin > 0">|</span>
               <div class="telemetry-item" (click)="toggleLine('temp')" title="Toggle graph line" [style.opacity]="showLine.temp ? 1 : 0.65">
                 <span class="limit-dot" style="background:#ef4444; width:5px; height:5px;" [class.dot--hidden]="!showLine.temp"></span>
                 <span class="lbl">CORE:</span>
-                <span class="val">{{ metrics.temp | number:'1.0-0' }}°C</span>
-                <span class="limit-val" style="font-size: 11px; color: #888; margin-left: 2px;">/{{ metrics.tempLimit }}°C</span>
+                <span class="val">{{ formatTelemetry(metrics.temp, '°C') }}</span>
+                <span class="limit-val" style="font-size: 11px; color: #888; margin-left: 2px;">/{{ formatTelemetry(metrics.tempLimit, '°C') }}</span>
                 <span class="monitor-peak" *ngIf="peakTemp > 0" [style.color]="metricColor(peakTemp, metrics.tempLimit)" style="font-size: 11px; font-weight: 600; margin-left: 4px;">↑{{ peakTemp }}°C</span>
               </div>
               <span class="telemetry-divider">|</span>
@@ -160,7 +162,7 @@ export interface ShowLineConfig {
                <div class="telemetry-item" (click)="toggleLine('apuSkin')" title="Toggle graph line" [style.opacity]="showLine.apuSkin ? 1 : 0.65">
                 <span class="limit-dot" style="background:#a855f7; width:5px; height:5px;" [class.dot--hidden]="!showLine.apuSkin"></span>
                 <span class="lbl">APU:</span>
-                <span class="val">{{ metrics.apuSkin | number:'1.0-0' }}°C</span>
+                <span class="val">{{ formatTelemetry(metrics.apuSkin, '°C') }}</span>
               </div>
             </div>
 
@@ -812,6 +814,25 @@ export interface ShowLineConfig {
         font-size: 9px !important;
       }
     }
+
+    .monitor-strip{gap:14px;padding-top:0;color:var(--ntk-color-text-primary,#e8edf5)}
+    .monitor-seg,.monitor-compact-seg{background:var(--ntk-color-surface,#171d27);border:1px solid var(--ntk-color-border,#303a49);border-radius:12px;box-shadow:0 1px 2px rgb(0 0 0 / 12%)}
+    .monitor-seg{padding:15px 16px;gap:9px}
+    .monitor-label{font-size:12px;font-weight:650;letter-spacing:.01em;color:var(--ntk-color-text-primary,#e8edf5)}
+    .graph-container{background:var(--ntk-color-canvas,#10151d);border:1px solid var(--ntk-color-border,#303a49);border-radius:8px}
+    .graph-container--inline,.graph-wrap--inline{height:88px}
+    .monitor-header{min-height:25px}
+    .pill-btn,.time-pill-custom{height:25px;border-radius:7px;border-color:var(--ntk-color-border,#303a49);background:var(--ntk-color-surface-raised,#202938);color:var(--ntk-color-text-secondary,#aab5c5)}
+    .pill-btn.active,.time-pill-custom.active{background:var(--ntk-color-accent-soft,rgb(59 130 246 / 14%));border-color:var(--ntk-color-accent,#3b82f6);color:var(--ntk-color-accent-hover,#8ab8ff)}
+    .arrow-btn{color:var(--ntk-color-accent-hover,#8ab8ff)}
+    .limit-grid-item-inline{background:var(--ntk-color-surface-raised,#202938);border-color:var(--ntk-color-border,#303a49);border-radius:7px;padding:5px 7px}
+    .limit-grid-item-inline--active{background:var(--ntk-color-accent-soft,#182b45);border-color:var(--ntk-color-accent,#3b82f6);color:var(--ntk-color-text-primary,#e8edf5);box-shadow:none}
+    .telemetry-inline-row{justify-content:flex-start;flex-wrap:wrap;gap:10px 16px;color:var(--ntk-color-text-secondary,#aab5c5)}
+    .telemetry-item .val,.live-watt-val{color:var(--ntk-color-text-primary,#e8edf5);font-variant-numeric:tabular-nums}
+    .gtick-lbl,.axis-val{color:var(--ntk-color-text-muted,#8491a3)}
+    .y-tick-line{stroke:var(--ntk-color-border-strong,#465367);opacity:.55}
+    @media(max-width:900px){.monitor-inline-row{flex-wrap:wrap}.live-wattage-col{min-width:105px}.limits-col{width:100%;flex-direction:row;flex-wrap:wrap;margin-top:0}.limit-grid-item-inline{flex:1;min-width:90px}}
+    @media(max-width:520px){.monitor-seg{padding:12px}.monitor-inline-row{gap:10px}.graph-wrap--inline{min-width:100%;padding:0 18px}.telemetry-inline-row{justify-content:flex-start}}
   `]
 })
 export class MonitorStripComponent implements OnInit, OnDestroy {
@@ -887,6 +908,8 @@ export class MonitorStripComponent implements OnInit, OnDestroy {
     dgpuSkin: true,
     fan: true
   };
+
+  formatTelemetry(value: number | null | undefined, unit: string): string { return typeof value === 'number' && Number.isFinite(value) && value > 0 ? `${value.toFixed(unit === '°C' ? 0 : 1)}${unit}` : '—'; }
 
   // Graph Path Strings
   fastLinePath: string = '';

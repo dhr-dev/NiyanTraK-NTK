@@ -1,7 +1,7 @@
 fn main() {
     if cfg!(target_os = "windows") {
         let mut windows = tauri_build::WindowsAttributes::new();
-        
+
         let manifest = r#"
             <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
                 <dependency>
@@ -18,9 +18,9 @@ fn main() {
                 </trustInfo>
             </assembly>
         "#;
-        
+
         windows = windows.app_manifest(manifest);
-        
+
         let attrs = tauri_build::Attributes::new().windows_attributes(windows);
         tauri_build::try_build(attrs).expect("failed to run build script");
     } else {

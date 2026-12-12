@@ -1,108 +1,98 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
+
+type AppPage = 'quick' | 'monitoring' | 'fancurve' | 'stress' | 'settings' | 'about';
 
 @Component({
   selector: 'app-nav-rail',
   standalone: true,
   imports: [CommonModule],
   template: `
-    <!-- ══ LEFT: FULL-HEIGHT NAV RAIL (anchored to window, not content) ══ -->
-    <nav class="nav-rail">
-      <!-- Top Group: Navigation Pages -->
-      <div class="nav-group-top">
-        <!-- Quick button -->
-        <button class="nav-btn" [class.nav-btn--active]="activePage === 'quick'" (click)="setPage('quick')" title="Quick Control">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-            <path fill-rule="evenodd" d="M14.615 1.595a.75.75 0 0 1 .359.852L12.982 9.75h7.268a.75.75 0 0 1 .548 1.262l-10.5 11.25a.75.75 0 0 1-1.272-.71l1.992-7.302H3.75a.75.75 0 0 1-.548-1.262l10.5-11.25a.75.75 0 0 1 .913-.143Z" clip-rule="evenodd"/>
-          </svg>
-          <span class="nav-label">Quick</span>
-        </button>
-        
-        <!-- Curve button -->
-        <button class="nav-btn" [class.nav-btn--active]="activePage === 'fancurve'" (click)="setPage('fancurve')" title="Fan Curve">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-            <path d="M12 11a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm0-9a1 1 0 0 0-1 1v4.07a5.002 5.002 0 0 0-3.57 3.57H3.36a1 1 0 0 0 0 2h4.07a5.002 5.002 0 0 0 3.57 3.57v4.07a1 1 0 1 0 2 0v-4.07a5.002 5.002 0 0 0 3.57-3.57h4.07a1 1 0 1 0 0-2h-4.07a5.002 5.002 0 0 0-3.57-3.57V3a1 1 0 0 0-1-1z"/>
-          </svg>
-          <span class="nav-label">Curve</span>
-        </button>
-
-        <!-- Stress button -->
-        <button class="nav-btn" [class.nav-btn--active]="activePage === 'stress'" (click)="setPage('stress')" title="Stress Test">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-            <path fill-rule="evenodd" d="M12.963 2.285a.75.75 0 0 0-1.071-.105 9.715 9.715 0 0 1-3.662 1.777C7.03 4.3 6 5.376 6 6.75c0 1.258.625 2.186 1.488 2.76.818.544 1.83.746 2.512.746a.75.75 0 0 0 .736-.834 5.25 5.25 0 0 1 .425-3.32.75.75 0 0 1 1.157-.117 9.716 9.716 0 0 1 2.424 5.12 3.75 3.75 0 0 0 2.222-2.12.75.75 0 0 0-.613-.984 6.75 6.75 0 0 1-3.42-8.794ZM4.002 18.003A8.966 8.966 0 0 0 12 22.002a8.966 8.966 0 0 0 7.998-3.999A9.957 9.957 0 0 1 12 16.002a9.956 9.956 0 0 1-7.998 2.001Z" clip-rule="evenodd"/>
-          </svg>
-          <span class="nav-label">Stress</span>
-        </button>
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <img src="assets/icons/Workmark-transparent-2.png" alt="NiyanTraK" />
+        <div class="brand-copy">
+          <span class="brand-name">NIYANTRAK</span>
+          <span class="brand-caption">HARDWARE CONTROL</span>
+        </div>
       </div>
 
-      <!-- Bottom Group: Utilities & Settings -->
-      <div class="nav-group-bottom">
-        <!-- Settings tab button -->
-        <button class="nav-btn" [class.nav-btn--active]="activePage === 'settings'" (click)="setPage('settings')" title="System Settings">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-            <path fill-rule="evenodd" d="M11.078 2.25c-.77 0-1.365.628-1.395 1.398-.031.786-.05 1.573-.058 2.36l-.001.077c-.504.053-1.002.138-1.492.256-.474-.474-.954-.94-1.427-1.408-.56-.554-1.464-.537-1.996.064l-.999 1.13c-.504.57-.468 1.455.074 1.993.473.468.952.94 1.43 1.408a8.318 8.318 0 0 0-.256 1.493l-.077.001c-.787.008-1.574.027-2.36.058a1.4 1.4 0 0 0-1.399 1.395l-.001 1.503c0 .77.628 1.366 1.398 1.396.786.03 1.573.05 2.36.058l.077.001c.053.504.138 1.002.256 1.492-.474.474-.94.954-1.408 1.427a1.402 1.402 0 0 0 .064 1.996l1.13.999c.57.504 1.455.468 1.993-.074.468-.473.94-.952 1.408-1.43.49.118.988.203 1.492.256l.001.077c.008.787.027 1.574.058 2.36a1.4 1.4 0 0 0 1.395 1.399l1.503.001c.77 0 1.366-.628 1.396-1.398.03-.786.05-1.573.058-2.36l.001-.077c.504-.053 1.002-.138 1.492-.256.474.474.954.94 1.427 1.408.56.554 1.464.537 1.996-.064l.999-1.13c.504-.57.468-1.455-.074-1.993-.473-.468-.952-.94-1.43-1.408.118-.49.203-.988.256-1.492l.077-.001c.787-.008 1.574-.027 2.36-.058a1.4 1.4 0 0 0 1.399-1.395l.001-1.503c0-.77-.628-1.366-1.398-1.396-.786-.03-1.573-.05-2.36-.058l-.077-.001a8.318 8.318 0 0 0-.256-1.492c.474-.474.94-.954 1.408-1.427a1.402 1.402 0 0 0-.064-1.996l-1.13-.999c-.57-.504-1.455-.468-1.993.074-.468.473-.94.952-1.408 1.43a8.306 8.306 0 0 0-1.492-.256l-.001-.077c-.008-.787-.027-1.574-.058-2.36A1.4 1.4 0 0 0 12.583 2.25l-1.505-.001Zm-1.578 9.75a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0Z" clip-rule="evenodd"/>
-          </svg>
-          <span class="nav-label">Settings</span>
+      <div class="nav-section-label">WORKSPACE</div>
+      <nav class="nav-list" aria-label="Main navigation">
+        <button type="button" class="nav-item" [class.active]="activePage === 'quick'" [attr.aria-current]="activePage === 'quick' ? 'page' : null" (click)="setPage('quick')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><path d="M13 4v6M7 14v6" /></svg>
+          <span>Overview</span>
         </button>
+        <button type="button" class="nav-item" [class.active]="activePage === 'monitoring'" [attr.aria-current]="activePage === 'monitoring' ? 'page' : null" (click)="setPage('monitoring')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg>
+          <span>Monitoring</span>
+        </button>
+        <button type="button" class="nav-item" [class.active]="activePage === 'fancurve'" [attr.aria-current]="activePage === 'fancurve' ? 'page' : null" (click)="setPage('fancurve')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="2" /><path d="M12 10c-1-3-1-6 1-7 2-1 4 2 3 5-.5 1.5-1.5 2-2 2M14 12c3-1 6-1 7 1 1 2-2 4-5 3-1.5-.5-2-1.5-2-2M12 14c1 3 1 6-1 7-2 1-4-2-3-5 .5-1.5 1.5-2 2-2M10 12c-3 1-6 1-7-1-1-2 2-4 5-3 1.5.5 2 1.5 2 2" /></svg>
+          <span>Cooling</span>
+        </button>
+        <button type="button" class="nav-item" [class.active]="activePage === 'stress'" [attr.aria-current]="activePage === 'stress' ? 'page' : null" (click)="setPage('stress')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9" /><path d="M12 7v5l4 2M16 3h5v5" /></svg>
+          <span>Stress Test</span>
+          <span *ngIf="stressActive" class="nav-indicator" aria-label="Stress test running"></span>
+        </button>
+      </nav>
 
-        <!-- About tab button -->
-        <button class="nav-btn" [class.nav-btn--active]="activePage === 'about'" (click)="setPage('about')" title="About NiyanTraK">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-            <path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4.42 0-8 2.24-8 5v1c0 .55.45 1 1 1h14c.55 0 1-.45 1-1v-1c0-2.76-3.58-5-8-5z"/>
-          </svg>
-          <span class="nav-label">About</span>
+      <div class="sidebar-spacer"></div>
+
+      <div class="nav-section-label">APPLICATION</div>
+      <nav class="nav-list" aria-label="Application navigation">
+        <button type="button" class="nav-item" [class.active]="activePage === 'settings'" [attr.aria-current]="activePage === 'settings' ? 'page' : null" (click)="setPage('settings')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z" /></svg>
+          <span>Settings</span>
+        </button>
+        <button type="button" class="nav-item" [class.active]="activePage === 'about'" [attr.aria-current]="activePage === 'about' ? 'page' : null" (click)="setPage('about')">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
+          <span>About</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button type="button" class="widget-action" (click)="toggleWidget.emit()" title="Toggle desktop companion widget" aria-label="Toggle desktop companion widget">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4" width="17" height="13" rx="2" /><path d="M8 21h8M12 17v4M8 9h8M8 12h4" /></svg>
+          <span>Desktop widget</span>
+          <svg class="external-mark" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3h7v7M13 3 5 11" /></svg>
         </button>
       </div>
-    </nav>
+    </aside>
   `,
   styles: [`
-    /* ─── NAV RAIL: fixed full height on left ─── */
-    .nav-rail {
-      width: 56px;
-      min-width: 56px;
-      height: 100%;
-      background: #0d0d0d;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      align-items: center;
-      padding: 16px 0 12px 0;
-      flex-shrink: 0;
-      z-index: 10;
-    }
-    .nav-group-top, .nav-group-bottom {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-    }
-    .nav-btn {
-      width: 44px;
-      height: 44px;
-      border-radius: 10px;
-      border: none;
-      background: transparent;
-      color: #888;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3px;
-      cursor: pointer;
-      transition: background 150ms ease, color 150ms ease;
-    }
-    .nav-btn:hover { background: #161616; color: #fff; }
-    .nav-btn--active { background: #1a2a3a; color: #3b82f6; }
-    .nav-btn--active:hover { background: #1e3040; }
-    .nav-label { font-size: 8px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+    :host{display:block;flex:0 0 224px;min-width:224px;height:100%;min-height:0}
+    .sidebar{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;padding:22px 14px 14px;border-right:1px solid var(--ntk-color-border);background:var(--ntk-color-surface)}
+    .sidebar-brand{display:flex;align-items:center;gap:10px;min-height:48px;margin:0 8px 34px}
+    .sidebar-brand img{width:38px;height:38px;flex:0 0 auto;object-fit:contain}
+    .brand-copy{display:flex;flex-direction:column;gap:3px;min-width:0}
+    .brand-name{color:var(--ntk-color-text-primary);font-size:13px;font-weight:750;letter-spacing:.18em}
+    .brand-caption{color:var(--ntk-color-text-muted);font-size:8px;font-weight:650;letter-spacing:.13em}
+    .nav-section-label{margin:0 10px 10px;color:var(--ntk-color-text-muted);font-size:9px;font-weight:700;letter-spacing:.14em}
+    .nav-list{display:flex;flex-direction:column;gap:4px}
+    .nav-item,.widget-action{display:flex;align-items:center;gap:12px;width:100%;min-height:42px;padding:0 11px;border:1px solid transparent;border-radius:var(--ntk-radius-md);background:transparent;color:var(--ntk-color-text-secondary);font:inherit;font-size:12px;font-weight:550;text-align:left;cursor:pointer;transition:background var(--ntk-duration-fast),color var(--ntk-duration-fast),border-color var(--ntk-duration-fast)}
+    .nav-icon{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .nav-item:hover,.widget-action:hover{background:var(--ntk-color-surface-raised);color:var(--ntk-color-text-primary)}
+    .nav-item.active{border-color:rgb(59 130 246 / 20%);background:var(--ntk-color-accent-soft);color:var(--ntk-color-accent-hover);font-weight:650}
+    .nav-indicator{width:7px;height:7px;margin-left:auto;border-radius:50%;background:var(--ntk-color-warning)}
+    .sidebar-spacer{flex:1;min-height:28px}
+    .sidebar-bottom{margin-top:18px;padding-top:12px;border-top:1px solid var(--ntk-color-border)}
+    .widget-action{min-height:40px;font-size:11px}
+    .external-mark{width:14px;height:14px;margin-left:auto;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;color:var(--ntk-color-text-muted)}
+    .sidebar button:focus-visible{outline:2px solid var(--ntk-color-focus);outline-offset:2px}
+    @media(max-width:850px){:host{flex-basis:68px;min-width:68px}.sidebar{align-items:center;padding:14px 7px}.sidebar-brand{justify-content:center;margin:0 0 28px}.sidebar-brand img{width:38px}.brand-copy,.nav-section-label,.nav-item>span:not(.nav-indicator),.widget-action>span{display:none}.nav-list{width:100%}.nav-item,.widget-action{justify-content:center;padding:0}.sidebar-bottom{width:100%}}
+    @media(max-height:560px){.sidebar{padding-top:12px;padding-bottom:10px}.sidebar-brand{margin-bottom:18px}.nav-item{min-height:38px}.sidebar-spacer{min-height:12px}.sidebar-bottom{margin-top:10px;padding-top:8px}}
   `]
 })
 export class NavRailComponent {
-  @Input() activePage: 'quick' | 'stress' | 'settings' | 'fancurve' | 'about' = 'quick';
-  @Output() pageChange = new EventEmitter<'quick' | 'stress' | 'settings' | 'fancurve' | 'about'>();
+  @Input() activePage: AppPage = 'quick';
+  @Input() stressActive = false;
 
-  setPage(page: 'quick' | 'stress' | 'settings' | 'fancurve' | 'about') {
+  @Output() pageChange = new EventEmitter<AppPage>();
+  @Output() toggleWidget = new EventEmitter<void>();
+
+  setPage(page: AppPage): void {
     this.activePage = page;
     this.pageChange.emit(page);
   }
